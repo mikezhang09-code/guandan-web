@@ -83,6 +83,8 @@ node tools/simulate_guandan.js 300    # 掼蛋: 牌张守恒 / 出牌合法性 /
 node tools/simulate_shengji.js 300    # 升级: 跟牌合法性 / 漏毙漏压 / 闲家得分分布
 ```
 
+CI 在 pull request 和 `main` 分支推送时运行这两份现有模拟脚本，各跑 30 个确定性种子，并在完成率、牌张守恒、非法动作 / 状态错误或剩余手牌异常时失败。这个门禁是快速回归检查，不代替边界规则测试、浏览器手测或 AI 强度评估。也可本地运行 `node tools/check_simulations.js [局数]`（默认 30）。
+
 ## License
 
 [MIT](LICENSE) © 2026 Mike Zhang
