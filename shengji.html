@@ -109,9 +109,29 @@ const Sound = {
   dealSequence() {
     this.init();
     if (this.muted || !this.ctx) return;
-    for (let i = 0; i < 6; i++) {
-      setTimeout(() => this.play('deal'), i * 60);
+    for (let i = 0; i < 8; i++) {
+      setTimeout(() => this.play('deal'), i * 50);
     }
+  },
+  _noise(dur, peak, type, freq, freqEnd) {
+    const now = this.ctx.currentTime;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.setValueAtTime(freq, now);
+    if (freqEnd && freqEnd !== freq) filter.frequency.exponentialRampToValueAtTime(freqEnd, now + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(peak, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.ctx.destination);
+    src.start(now);
   },
   play(type) {
     this.init();
@@ -134,24 +154,8 @@ const Sound = {
           break;
         }
         case 'play': {
-          const bufferSize = this.ctx.sampleRate * 0.12;
-          const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-          const data = buffer.getChannelData(0);
-          for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
-          const noise = this.ctx.createBufferSource();
-          noise.buffer = buffer;
-          const filter = this.ctx.createBiquadFilter();
-          filter.type = 'lowpass';
-          filter.frequency.setValueAtTime(1000, now);
-          filter.frequency.exponentialRampToValueAtTime(150, now + 0.12);
-          const noiseGain = this.ctx.createGain();
-          noiseGain.gain.setValueAtTime(0.12, now);
-          noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-          noise.connect(filter);
-          filter.connect(noiseGain);
-          noiseGain.connect(this.ctx.destination);
-          noise.start(now);
-          // 已移除原先的低频 boom(咚)，只保留轻柔的拍牌声
+          // 拍牌声: 短促的宽频噪音脆响, 不再扫到低频闷咚
+          this._noise(0.08, 0.16, 'lowpass', 2800, 1500);
           break;
         }
         case 'pass': {
@@ -169,17 +173,8 @@ const Sound = {
           break;
         }
         case 'deal': {
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(800, now);
-          osc.frequency.exponentialRampToValueAtTime(300, now + 0.04);
-          gain.gain.setValueAtTime(0.03, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-          osc.start(now);
-          osc.stop(now + 0.04);
+          // 发牌声: 高通短噪音像指尖弹牌, 每下音高随机避免机械重复
+          this._noise(0.045, 0.07, 'highpass', 1600 + Math.random() * 900, 0);
           break;
         }
         case 'win': {
