@@ -105,7 +105,7 @@ const Sound = {
       setTimeout(() => this.play('deal'), i * 50);
     }
   },
-  _noise(dur, peak, type, freq, freqEnd) {
+  _noise(dur, peak, type, freq, freqEnd, pan) {
     const now = this.ctx.currentTime;
     const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
     const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -122,10 +122,31 @@ const Sound = {
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.ctx.destination);
+    if (pan && this.ctx.createStereoPanner) {
+      const p = this.ctx.createStereoPanner();
+      p.pan.setValueAtTime(pan, now);
+      g.connect(p);
+      p.connect(this.ctx.destination);
+    } else {
+      g.connect(this.ctx.destination);
+    }
     src.start(now);
   },
-  play(type) {
+  _tone(freq, offset, dur, peak) {
+    const t = this.ctx.currentTime + offset;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
+  },
+  play(type, seat) {
     this.init();
     if (this.muted || !this.ctx) return;
     const now = this.ctx.currentTime;
@@ -146,8 +167,11 @@ const Sound = {
           break;
         }
         case 'play': {
-          // 拍牌声: 短促的宽频噪音脆响, 不再扫到低频闷咚
-          this._noise(0.08, 0.16, 'lowpass', 2800, 1500);
+          // 拍牌声: 脆响(带通)+桌身(低通轻点)双层, 按座位偏左右, 每下力度随机
+          const pan = seat===1 ? -0.5 : (seat===3 ? 0.5 : 0);
+          const v = 0.9 + Math.random() * 0.2;
+          this._noise(0.07, 0.15 * v, 'bandpass', 1900, 1100, pan);
+          this._noise(0.05, 0.05 * v, 'lowpass', 650, 300, pan);
           break;
         }
         case 'pass': {
@@ -165,25 +189,14 @@ const Sound = {
           break;
         }
         case 'deal': {
-          // 发牌声: 高通短噪音像指尖弹牌, 每下音高随机避免机械重复
-          this._noise(0.045, 0.07, 'highpass', 1600 + Math.random() * 900, 0);
+          // 发牌声: 滑牌的扫频(带通上扫)+落桌轻点, 双层像真牌划过桌面
+          this._noise(0.06, 0.08, 'bandpass', 900 + Math.random() * 300, 2600);
+          this._noise(0.03, 0.035, 'lowpass', 520, 0);
           break;
         }
         case 'win': {
-          const notes = [261.63, 329.63, 392.00, 523.25];
-          notes.forEach((freq, idx) => {
-            const osc = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(freq, now + idx * 0.05);
-            gain.gain.setValueAtTime(0, now);
-            gain.gain.linearRampToValueAtTime(0.06, now + idx * 0.05 + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.05 + 0.3);
-            osc.connect(gain);
-            gain.connect(this.ctx.destination);
-            osc.start(now + idx * 0.05);
-            osc.stop(now + idx * 0.05 + 0.3);
-          });
+          // 小胜一局/一墩: C-E-G 上行三音, 留白比旧的四音连珠更从容
+          [[523,0],[659,0.11],[784,0.22]].forEach(function(n){ this._tone(n[0], n[1], 0.34, 0.14); }, this);
           break;
         }
         case 'tribute': {
@@ -221,35 +234,19 @@ const Sound = {
           break;
         }
         case 'victory': {
-          const notes = [261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88, 523.25];
-          notes.forEach((freq, idx) => {
-            const osc = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(freq, now + idx * 0.1);
-            gain.gain.setValueAtTime(0, now);
-            gain.gain.linearRampToValueAtTime(0.08, now + idx * 0.1 + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.1 + 0.4);
-            osc.connect(gain);
-            gain.connect(this.ctx.destination);
-            osc.start(now + idx * 0.1);
-            osc.stop(now + idx * 0.1 + 0.4);
-          });
+          // 整场胜利: C-E-G-C 琶音上行后落到和弦收束, 不是音阶跑动
+          [[523,0],[659,0.12],[784,0.24],[1047,0.36]].forEach(function(n){ this._tone(n[0], n[1], 0.4, 0.13); }, this);
+          [523,659,784,1047].forEach(function(f){ this._tone(f, 0.54, 0.85, 0.055); }, this);
           break;
         }
         case 'defeat': {
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(220, now);
-          osc.frequency.linearRampToValueAtTime(110, now + 0.6);
-          gain.gain.setValueAtTime(0.08, now);
-          gain.gain.linearRampToValueAtTime(0.08, now + 0.3);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
-          osc.start(now);
-          osc.stop(now + 0.6);
+          // 整场失败: G-E-C 柔和下行三音, 尾音更长更轻(不用锯齿滑音)
+          [[392,0,0.45,0.1],[330,0.18,0.45,0.09],[262,0.36,0.75,0.08]].forEach(function(n){ this._tone(n[0], n[1], n[2], n[3]); }, this);
+          break;
+        }
+        case 'lose': {
+          // 输掉一局(整场未结束): 两音下行, 比整场失败轻一档
+          [[330,0],[262,0.16]].forEach(function(n){ this._tone(n[0], n[1], 0.32, 0.09); }, this);
           break;
         }
       }
@@ -738,7 +735,7 @@ function applyPlay(idx,cards,desc){
   p.lastShown=cards.slice();
   playedCardsG.push(...cards);
   log(NAMES[idx]+' 出 '+descText(desc));
-  Sound.play('play');
+  Sound.play('play', idx);
   if(p.hand.length===0){ p.finished=true; finishedOrder.push(p); log('🎉 '+NAMES[idx]+' 出完!'); }
 }
 function applyPass(idx){
@@ -843,7 +840,7 @@ function endDeal(){
 
   currentLevel=teamLevels[winTeam];                      // 下一局级牌跟随本局头游方
   title=(me?'本局你方头游':'本局对方头游')+' — 下局打 '+valueName(currentLevel);
-  Sound.play(me?'win':'defeat');
+  Sound.play(me?'win':'lose');
   msgs.push(levelLadderHtml());
   showOverlay(title,msgs.join('<br>'),()=>{ prevOrder=order; saveMatch(); startDeal(); },'下一局');
 }
