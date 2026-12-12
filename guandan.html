@@ -33,6 +33,7 @@
   <div class="cg-info" id="infoLine"></div>
   <div class="cg-coach" id="coachLine" role="status" aria-live="polite"></div>
   <div class="cg-event" id="eventLine" aria-live="polite"></div>
+  <div class="cg-tracker" id="tracker"></div>
 
   <div class="cg-table">
     <div class="cg-center cg-center-watermark" id="center-hint">掼蛋</div>
@@ -50,6 +51,8 @@
       <button id="btnPass" class="ghost">不出</button>
       <button id="btnHint" class="ghost">提示</button>
       <button id="btnSort" class="ghost">理牌</button>
+      <button id="btnSpeed" class="ghost">速度：正常</button>
+      <button id="btnReset" class="ghost">重开整场</button>
       <button id="btnHelp" class="ghost">规则</button>
     </div>
   </div>
@@ -555,11 +558,44 @@ let currentPlayer=0, lastPlay=null, passed=new Set(), finishedOrder=[], gameOver
 let selected=new Set();
 let prevOrder=null;                          // 上一局名次(idx数组)，决定进贡
 let pendingReturns=[], retIndex=0, returnMode=null, tributeLead=0, tributeMsgs=[];
+let playedCardsG=[]; // 本局已打出的牌(公开信息), 只用于记牌计数
+const MATCH_KEY='guandan_match_v1';
+const SPEED_KEY='game_speed';
+let speedMode=(()=>{ try{ const v=localStorage.getItem(SPEED_KEY); return (v==='slow'||v==='fast')?v:'normal'; }catch(e){ return 'normal'; } })();
+function speedMul(){ return speedMode==='slow'?1.7:(speedMode==='fast'?0.45:1); }
+function speedLabel(){ return speedMode==='slow'?'慢':(speedMode==='fast'?'快':'正常'); }
+function saveMatch(){
+  try{ localStorage.setItem(MATCH_KEY, JSON.stringify({teamLevels:teamLevels,aFails:aFails,currentLevel:currentLevel,prevOrder:prevOrder})); }catch(e){}
+}
+function loadMatch(){
+  try{
+    const raw=localStorage.getItem(MATCH_KEY); if(!raw) return false;
+    const s=JSON.parse(raw);
+    if(!Array.isArray(s.teamLevels)||s.teamLevels.length!==2) return false;
+    teamLevels=s.teamLevels; aFails=Array.isArray(s.aFails)?s.aFails:[0,0];
+    currentLevel=s.currentLevel||teamLevels[0]; prevOrder=s.prevOrder||null;
+    return true;
+  }catch(e){ return false; }
+}
+function clearMatch(){ try{ localStorage.removeItem(MATCH_KEY); }catch(e){} }
+function levelLadderHtml(){
+  const names=[]; for(let v=2;v<=14;v++) names.push(valueName(v));
+  return '<div class="cg-ladder">'+names.map(function(n,v){
+    const lvl=v+2; let cls='';
+    if(teamLevels[0]===lvl) cls=' class="on-you"';
+    else if(teamLevels[1]===lvl) cls=' class="on-opp"';
+    return '<span'+cls+'>'+n+'</span>';
+  }).join('')+'</div><div>高亮为当前级别（你方优先）</div>';
+}
 const team=i=>i%2;
 function cardName(c){ return c.joker?rankText(c):rankText(c)+SUIT_SYM[c.suit]; }
 
-function newGame(){
-  teamLevels=[2,2]; currentLevel=2; aFails=[0,0]; gameOver=false; prevOrder=null;
+function newGame(fresh){
+  if(fresh){ clearMatch(); teamLevels=[2,2]; currentLevel=2; aFails=[0,0]; gameOver=false; prevOrder=null; }
+  else{
+    gameOver=false;
+    if(!loadMatch()){ teamLevels=[2,2]; currentLevel=2; aFails=[0,0]; prevOrder=null; }
+  }
   startDeal();
 }
 function showQuickStart(){
@@ -575,7 +611,7 @@ function startDeal(){
   players=[0,1,2,3].map(i=>({idx:i,hand:[],finished:false,lastShown:null}));
   deck.forEach((c,i)=>players[i%4].hand.push(c));
   players.forEach(p=>sortHand(p.hand));
-  lastPlay=null; passed.clear(); finishedOrder=[]; selected.clear();
+  lastPlay=null; passed.clear(); finishedOrder=[]; selected.clear(); playedCardsG=[];
   returnMode=null; pendingReturns=[]; retIndex=0; tributeMsgs=[];
   log('新一局开始，级牌 '+valueName(currentLevel));
   if(!prevOrder){
@@ -679,7 +715,7 @@ function step(){
     const mv=aiMove(currentPlayer);
     if(mv) applyPlay(currentPlayer,mv.cards,mv.desc); else applyPass(currentPlayer);
     afterAction();
-  },650);
+  },650*speedMul());
 }
 function afterAction(){
   if(gameOver) return;
@@ -705,6 +741,7 @@ function applyPlay(idx,cards,desc){
   lastPlay={player:idx,desc,cards:cards.slice()};
   passed.clear(); players.forEach(q=>{ if(q.idx!==idx) q.lastShown=null; });
   p.lastShown=cards.slice();
+  playedCardsG.push(...cards);
   log(NAMES[idx]+' 出 '+descText(desc));
   Sound.play('play');
   if(p.hand.length===0){ p.finished=true; finishedOrder.push(p); log('🎉 '+NAMES[idx]+' 出完!'); }
@@ -791,7 +828,8 @@ function endDeal(){
       title=me?'🏆 你方过A，获胜！':'😵 对方过A，你方失败';
       msgs.push(`${sideName(winTeam)}在 A 上${gain===3?'双下':'1、3名'}，过 A 获胜！`);
       Sound.play(me?'victory':'defeat');
-      showOverlay(title,msgs.join('<br>'),()=>newGame(),'再来一局');
+      msgs.push(levelLadderHtml()); clearMatch();
+      showOverlay(title,msgs.join('<br>'),()=>newGame(true),'再来一局');
       return;
     }
     aFails[winTeam]++;                                   // 1、4名 → 打A未过
@@ -811,7 +849,8 @@ function endDeal(){
   currentLevel=teamLevels[winTeam];                      // 下一局级牌跟随本局头游方
   title=(me?'本局你方头游':'本局对方头游')+' — 下局打 '+valueName(currentLevel);
   Sound.play(me?'win':'defeat');
-  showOverlay(title,msgs.join('<br>'),()=>{ prevOrder=order; startDeal(); },'下一局');
+  msgs.push(levelLadderHtml());
+  showOverlay(title,msgs.join('<br>'),()=>{ prevOrder=order; saveMatch(); startDeal(); },'下一局');
 }
 
 /* ============================ 人类操作 ============================ */
@@ -874,14 +913,27 @@ function onHint(){
   if(!hintPool.length){ flash(lastPlay?'没有能压过的牌，建议「不出」':'没有能出的牌'); return; }
   const pick=hintPool[hintIdx];
   selected=new Set(pick.cards.map(c=>c.id));
-  renderHand();
-  toast(`提示 ${hintIdx+1}/${hintPool.length} · ${descText(pick.desc)}`,'info');
+  renderHand(); renderGuidance();
+  const why=[];
+  if(pick.bk===0) why.push('不拆对子');
+  if(pick.wd===0) why.push('不用百搭');
+  if(pick.desc.category==='bomb') why.push('这是炸弹');
+  toast(`提示 ${hintIdx+1}/${hintPool.length} · ${descText(pick.desc)}${why.length?'（'+why.join('、')+'）':''}`,'info',2600);
 }
 function toggleCard(id){
   if((currentPlayer!==0&&!returnMode)||gameOver) return;
   if(selected.has(id)) selected.delete(id); else selected.add(id);
   Sound.play('click');
-  renderHand();
+  renderHand(); renderGuidance();
+}
+function selectMateGroupG(id){
+  if((currentPlayer!==0&&!returnMode)||gameOver) return;
+  const card=players[0].hand.find(c=>c.id===id); if(!card) return;
+  const mates=players[0].hand.filter(c=>
+    (card.joker?c.joker===card.joker:(c.rank===card.rank&&!c.joker)));
+  if(mates.length<2){ toggleCard(id); return; }
+  selected=new Set(mates.map(c=>c.id));
+  Sound.play('click'); renderHand(); renderGuidance();
 }
 
 /* ============================ 渲染 ============================ */
@@ -915,6 +967,7 @@ function renderHand(){
     if(legal && !legal.has(c.id)) el.classList.add('dim');
     el.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
     el.onclick=()=>toggleCard(c.id);
+    el.ondblclick=()=>selectMateGroupG(c.id);
     h.appendChild(el);
   });
 }
@@ -946,17 +999,49 @@ function renderAll(){
       `级牌 ${valueName(currentLevel)}` + (lastPlay ? (' · 需压：'+descText(lastPlay.desc)) : ' · 自由出牌') + turn;
   }
   document.getElementById('center-hint').style.display = lastPlay ? 'none' : (gameOver ? 'none' : 'block');
-  renderGuidance();
+  renderGuidance(); renderTrackerG();
+}
+function selectionPreviewG(){
+  if(returnMode){
+    const sel=players[0].hand.filter(c=>selected.has(c.id));
+    if(sel.length!==1) return {warn:true,text:`还贡需选 1 张（已选 ${sel.length} 张）`};
+    const ok=new Set(returnCandidates(players[0].hand).map(c=>c.id)).has(sel[0].id);
+    return ok?{text:`还贡 ${cardName(sel[0])} 给 ${NAMES[returnMode.payer]}`}:{warn:true,text:'这张不能还贡，选不大于 10 的普通牌'};
+  }
+  const sel=players[0].hand.filter(c=>selected.has(c.id));
+  if(!sel.length) return null;
+  const d=choosePlay(evaluateSelection(sel,currentLevel), lastPlay?lastPlay.desc:null);
+  if(!d) return {warn:true,text:lastPlay?`已选 ${sel.length} 张：打不过「${descText(lastPlay.desc)}」或不是合法牌型`:`已选 ${sel.length} 张：不是合法牌型`};
+  return {text:`${descText(d)}${lastPlay?'，可压上家':''} · 共 ${sel.length} 张`};
+}
+function renderTrackerG(){
+  const el=document.getElementById('tracker'); if(!el||!players.length) return;
+  const inHands=[]; players.forEach(p=>inHands.push(...p.hand));
+  const bigLeft=inHands.filter(c=>c.joker==='B').length;
+  const smallLeft=inHands.filter(c=>c.joker==='S').length;
+  const wildLeft=inHands.filter(c=>isWild(c,currentLevel)).length;
+  const lvlLeft=inHands.filter(c=>!c.joker&&c.rank===currentLevel).length-wildLeft;
+  el.innerHTML=`级牌 ${valueName(currentLevel)} · 大王还剩 <b>${bigLeft}</b> · 小王 <b>${smallLeft}</b> · 百搭 <b>${wildLeft}</b> · 级牌 <b>${Math.max(0,lvlLeft)}</b> · 已打出 ${playedCardsG.length} 张`;
 }
 function renderGuidance(){
   const coach=document.getElementById('coachLine');
   if(!coach) return;
   coach.classList.remove('warn');
   if(gameOver){ coach.textContent='本局结束，查看结果后可以开始下一局'; return; }
-  if(returnMode){ coach.textContent=`还贡：选一张不大于 10 的牌，再按「还贡」${selected.size ? `（已选 ${selected.size} 张）` : ''}`; return; }
+  if(returnMode){
+    const pv=selectionPreviewG();
+    coach.textContent=pv?pv.text:`还贡：选一张不大于 10 的牌，再按「还贡」`;
+    if(pv&&pv.warn) coach.classList.add('warn');
+    return;
+  }
   if(currentPlayer!==0){ coach.textContent='等待电脑出牌…'; return; }
-  const chosen=selected.size ? `（已选 ${selected.size} 张）` : '';
-  coach.textContent=lastPlay ? `请选择能压过「${descText(lastPlay.desc)}」的牌，或按「不出」${chosen}` : `请选择一手牌出牌，或按「提示」${chosen}`;
+  const pv=selected.size?selectionPreviewG():null;
+  if(pv){
+    coach.textContent=pv.text;
+    if(pv.warn) coach.classList.add('warn');
+    return;
+  }
+  coach.textContent=lastPlay ? `请选择能压过「${descText(lastPlay.desc)}」的牌，或按「不出」` : `请选择一手牌出牌，或按「提示」`;
 }
 function updateButtons(){
   const play=document.getElementById('btnPlay');
@@ -1010,6 +1095,16 @@ document.getElementById('btnSort').onclick=()=>{
   toast(sortMode==='suit'?'理牌：按花色':'理牌：按大小','info',1400);
 };
 document.getElementById('btnHelp').onclick=openContextHelp;
+function syncSpeedBtn(){ const b=document.getElementById('btnSpeed'); if(b) b.textContent='速度：'+speedLabel(); }
+document.getElementById('btnSpeed').onclick=()=>{
+  speedMode = speedMode==='normal'?'fast':(speedMode==='fast'?'slow':'normal');
+  try{ localStorage.setItem(SPEED_KEY,speedMode); }catch(e){}
+  syncSpeedBtn(); toast('速度：'+speedLabel(),'info',1400);
+};
+syncSpeedBtn();
+document.getElementById('btnReset').onclick=()=>{
+  showOverlay('重开整场？','将清空双方等级与打 A 进度，从 2 级重新开始。',()=>newGame(true),'确认重开');
+};
 document.getElementById('sound-toggle').onclick=()=>Sound.toggleMute();
 Sound.updateToggleButton();
 function syncThemeIcon(){
@@ -1022,6 +1117,7 @@ syncThemeIcon();
 function syncOrientIcon(){
   const btn=document.getElementById('orient-toggle');
   btn.classList.toggle('active', Orient.pref()!=='auto');
+  btn.title='横竖屏：'+(Orient.pref()==='auto'?'自动':Orient.pref()==='landscape'?'横屏':'竖屏');
   btn.setAttribute('aria-label', '切换横竖屏，当前为'+(Orient.pref()==='auto'?'自动':Orient.pref()==='landscape'?'横屏':'竖屏'));
 }
 document.getElementById('orient-toggle').onclick=()=>{ Orient.cycle(); syncOrientIcon(); };

@@ -44,6 +44,7 @@
   </div>
   <div class="cg-coach" id="coachLine" role="status" aria-live="polite"></div>
   <div class="cg-event" id="eventLine" aria-live="polite"></div>
+  <div class="cg-tracker" id="tracker"></div>
 
   <div class="cg-table">
     <div class="cg-center" id="center-hint"></div>
@@ -344,6 +345,33 @@ let playedCards=[];
 let voidGroups=[];
 let teamPoints=[0,0];           // 各队本局收到的分(只闲家分用于结算)
 let selected=new Set();
+let sortModeSj='trump'; // trump 主牌优先 | suit 按花色 | rank 按大小
+const MATCH_KEY='shengji_match_v1';
+const SPEED_KEY='game_speed';
+let speedMode=(()=>{ try{ const v=localStorage.getItem(SPEED_KEY); return (v==='slow'||v==='fast')?v:'normal'; }catch(e){ return 'normal'; } })();
+function speedMul(){ return speedMode==='slow'?1.7:(speedMode==='fast'?0.45:1); }
+function speedLabel(){ return speedMode==='slow'?'慢':(speedMode==='fast'?'快':'正常'); }
+function saveMatchSj(){
+  try{ localStorage.setItem(MATCH_KEY, JSON.stringify({teamLevels:teamLevels,declarerTeam:declarerTeam,declarerSeat:declarerSeat})); }catch(e){}
+}
+function loadMatchSj(){
+  try{
+    const raw=localStorage.getItem(MATCH_KEY); if(!raw) return false;
+    const s=JSON.parse(raw);
+    if(!Array.isArray(s.teamLevels)||s.teamLevels.length!==2) return false;
+    teamLevels=s.teamLevels; declarerTeam=s.declarerTeam?1:0; declarerSeat=s.declarerSeat|0;
+    return true;
+  }catch(e){ return false; }
+}
+function clearMatchSj(){ try{ localStorage.removeItem(MATCH_KEY); }catch(e){} }
+function levelLadderHtmlSj(){
+  let out='<div class="cg-ladder">';
+  for(let v=2;v<=14;v++){
+    let cls=''; if(teamLevels[0]===v) cls=' class="on-you"'; else if(teamLevels[1]===v) cls=' class="on-opp"';
+    out+='<span'+cls+'>'+rankText({rank:v})+'</span>';
+  }
+  return out+'</div><div>高亮为当前级别（你方优先）</div>';
+}
 
 function buildSeq(){ SEQ=[]; SEQIDX={}; for(let r=2;r<=14;r++) if(r!==level) SEQ.push(r);
   SEQ.forEach((r,i)=>SEQIDX[r]=i); }
@@ -480,7 +508,24 @@ function trickWinner(){
 
 /* ===== 排序 / 渲染 ===== */
 function suitOrder(c){ if(isTrump(c)) return 0; return {S:1,H:2,C:3,D:4}[c.suit]; }
-function sortHand(h){ h.sort((a,b)=> suitOrder(a)-suitOrder(b) || tval(b)-tval(a) || a.suit.localeCompare(b.suit)); }
+function sortHand(h){
+  if(sortModeSj==='suit'){
+    const ord=c=>c.joker?0:{S:1,H:2,C:3,D:4}[c.suit];
+    h.sort((a,b)=> ord(a)-ord(b) || tval(b)-tval(a) || a.suit.localeCompare(b.suit));
+  } else if(sortModeSj==='rank'){
+    h.sort((a,b)=> tval(b)-tval(a) || a.suit.localeCompare(b.suit));
+  } else {
+    h.sort((a,b)=> suitOrder(a)-suitOrder(b) || tval(b)-tval(a) || a.suit.localeCompare(b.suit));
+  }
+}
+function sortLabelSj(){ return sortModeSj==='suit'?'理牌：按花色':(sortModeSj==='rank'?'理牌：按大小':'理牌：主牌优先'); }
+function cycleSortSj(){
+  sortModeSj = sortModeSj==='trump'?'suit':(sortModeSj==='suit'?'rank':'trump');
+  if(players[0]) sortHand(players[0].hand);
+  renderHand();
+  toast(sortLabelSj(),'info',1400);
+  const b=document.getElementById('bSort'); if(b) b.textContent=sortLabelSj();
+}
 function cardEl(c,cls){ const d=document.createElement('button'); d.type='button';
   if(cls){ d.tabIndex=-1; d.setAttribute('aria-hidden','true'); }
   d.setAttribute('aria-label', c.joker ? (c.joker==='B'?'大王':'小王') : `${rankText(c)}${SUIT_SYM[c.suit]}`);
@@ -502,6 +547,14 @@ function renderSeat(i, leader){ const seat=document.getElementById('seat'+i), p=
       db.textContent = '主 ' + (declaration.suit==='NT'?'无主':SUIT_SYM[declaration.suit]);
     } else if(db) db.remove();
   }
+  if(i!==0){
+    let vb=seat.querySelector('.void-badge');
+    const voids=voidGroups[i]?[...voidGroups[i]]:[];
+    if(voids.length){
+      if(!vb){ vb=document.createElement('div'); vb.className='void-badge'; seat.appendChild(vb); }
+      vb.textContent='缺'+voids.map(g=>g==='T'?'主牌':SUIT_NAME[g]).join('、');
+    } else if(vb) vb.remove();
+  }
   if(i!==0) seat.querySelector('.count').textContent='剩 '+p.hand.length+' 张';
   const pl=document.getElementById('play'+i); pl.innerHTML=''; pl.classList.remove('win','leading');
   if(Array.isArray(p.lastShown)){
@@ -520,11 +573,61 @@ function renderSeat(i, leader){ const seat=document.getElementById('seat'+i), p=
 function renderHand(){ const h=document.getElementById('hand'); h.innerHTML='';
   players[0].hand.forEach(c=>{ const el=cardEl(c); const isSelected=selected.has(c.id);
     if(isSelected) el.classList.add('sel'); el.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-    el.onclick=()=>toggleCard(c.id); h.appendChild(el); }); }
+    el.onclick=()=>toggleCard(c.id); el.ondblclick=()=>selectMateGroupSj(c.id); h.appendChild(el); }); }
 function renderAll(){
   const leader = (phase==='play' && trick.length) ? trickWinner() : null;
   [0,1,2,3].forEach(i=>renderSeat(i,leader));
-  renderHand(); renderStatus(); renderCenter(); renderSuitPalette(); renderGuidance(); renderPhase(); }
+  renderHand(); renderStatus(); renderCenter(); renderSuitPalette(); renderGuidance(); renderPhase(); renderTrackerSj(); }
+function renderTrackerSj(){
+  const el=document.getElementById('tracker'); if(!el||!players.length) return;
+  if(phase!=='play'&&phase!=='bury'){ el.innerHTML=''; return; }
+  const inHands=[]; players.forEach(p=>inHands.push(...p.hand)); inHands.push(...kitty);
+  const bigLeft=inHands.filter(c=>c.joker==='B').length;
+  const smallLeft=inHands.filter(c=>c.joker==='S').length;
+  const trumpLeft=inHands.filter(isTrump).length;
+  const ptsLeft=inHands.reduce((s,c)=>s+pts(c),0);
+  const def=1-declarerTeam;
+  el.innerHTML=`大王还剩 <b>${bigLeft}</b> · 小王 <b>${smallLeft}</b> · 主牌共 <b>${trumpLeft}</b> · 剩余分牌 <b>${ptsLeft}</b> 分 · 闲家 <b>${teamPoints[def]}/80</b><br>主牌大小：大王＞小王＞主级＞副级＞主牌A…3`;
+}
+function comboNameSj(c){
+  if(!c) return '？';
+  if(c.type==='single') return '单张';
+  if(c.type==='pair') return '对子';
+  if(c.type==='tractor') return '拖拉机（'+c.size+'张）';
+  if(c.type==='throw') return '甩牌（'+c.size+'张）';
+  return c.type;
+}
+function selectionPreviewSj(){
+  const sel=players[0].hand.filter(c=>selected.has(c.id));
+  if(!sel.length) return null;
+  if(phase==='bury'){
+    const ptN=sel.filter(c=>pts(c)>0).length, trN=sel.filter(isTrump).length;
+    const parts=[`已选 ${sel.length}/8`];
+    if(ptN) parts.push(`含分牌 ${ptN} 张`);
+    if(trN) parts.push(`含主牌 ${trN} 张`);
+    return {warn:ptN>0||trN>0, text:parts.join(' · ')+(ptN||trN?'，埋了就没了':(sel.length===8?'，可以埋底':'，继续选低张、非主牌'))};
+  }
+  if(phase!=='play') return null;
+  if(trickOrder[turnPos]!==0) return null;
+  if(turnPos===0){
+    const c=detectCombo(sel);
+    if(c) return {text:`领出 ${comboNameSj(c)}（${sel.length}张）`};
+    const tw=validateThrow(sel);
+    if(tw.ok){
+      const fail=throwBeatable(sel,tw.group,0);
+      if(fail) return {warn:true,text:`甩牌会被压：${fail.joker?(fail.joker==='B'?'大王':'小王'):(SUIT_SYM[fail.suit]+rankText(fail))} 可能被压，按出牌只出最小的`};
+      return {text:`甩牌（${sel.length}张，一时无人能压）`};
+    }
+    return {warn:true,text:`已选 ${sel.length} 张：${tw.why}`};
+  }
+  const lead=trick[0].combo;
+  if(!lead) return {warn:true,text:'领出方牌型未知'};
+  const v=validateFollow(sel,players[0].hand,lead);
+  if(!v.ok) return {warn:true,text:`已选 ${sel.length} 张：${v.why}（需 ${lead.size} 张${comboNameSj(lead)}）`};
+  const c=detectCombo(sel);
+  const beatsIt=c&&trickWinner()!==0&&(()=>{ const t2=trick.concat([{seat:0,cards:sel,combo:c}]); const keep=trick.slice(); trick.push({seat:0,cards:sel,combo:c}); const w=trickWinner(); trick.length=keep.length; return w===0; })();
+  return {text:`${comboNameSj(c||lead)}${beatsIt?'，能压住当前最大':''} · 合法`};
+}
 function renderPhase(){
   const line=document.getElementById('phaseLine'); if(!line) return;
   const order=['deal','declare','bury','play'];
@@ -543,9 +646,15 @@ function renderGuidance(){
     const remaining=dealIdx>=100 && declareDeadline ? Math.max(0, Math.ceil((declareDeadline-Date.now())/1000)) : 0;
     coach.textContent=dealIdx<100 ? '发牌中：看到可亮的花色时，可以直接点亮主' : `请确认主牌，或等待反主窗口结束${remaining ? `（${remaining} 秒）` : ''}`;
   } else if(phase==='bury'){
-    coach.textContent=declarerSeat===0 ? `选 8 张牌埋底（已选 ${selected.size}/8）` : '庄家正在埋底…';
+    if(declarerSeat===0){
+      const pv=selected.size?selectionPreviewSj():null;
+      coach.textContent=pv?pv.text:`选 8 张牌埋底（已选 ${selected.size}/8）`;
+      if(pv&&pv.warn) coach.classList.add('warn');
+    } else coach.textContent='庄家正在埋底…';
   } else if(trickOrder[turnPos]===0){
-    coach.textContent=trick.length ? '请选择合法跟牌，或按「提示」' : '请选择一手牌领出，或按「提示」';
+    const pv=selected.size?selectionPreviewSj():null;
+    if(pv){ coach.textContent=pv.text; if(pv.warn) coach.classList.add('warn'); }
+    else coach.textContent=trick.length ? '请选择合法跟牌，或按「提示」' : '请选择一手牌领出，或按「提示」';
   } else {
     coach.textContent='等待电脑出牌…';
   }
@@ -591,16 +700,32 @@ function updateBuryLabel(){ const b=document.getElementById('bBury');
   if(b){ b.textContent=`埋底 ${selected.size}/8`; b.disabled = selected.size!==8; } }
 function toggleCard(id){ if(gameOver) return;
   if(!(phase==='bury' || (phase==='play'&&trickOrder[turnPos]===0))) return;
-  if(selected.has(id)) selected.delete(id); else selected.add(id); Sound.play('click'); renderHand();
+  if(selected.has(id)) selected.delete(id); else selected.add(id); Sound.play('click'); renderHand(); renderGuidance();
+  if(phase==='bury') updateBuryLabel(); }
+function selectMateGroupSj(id){ if(gameOver) return;
+  if(!(phase==='bury' || (phase==='play'&&trickOrder[turnPos]===0))) return;
+  const card=players[0].hand.find(c=>c.id===id); if(!card) return;
+  const mates=players[0].hand.filter(c=>sameCard(c,card));
+  if(mates.length<2){ toggleCard(id); return; }
+  selected=new Set(mates.map(c=>c.id));
+  Sound.play('click'); renderHand(); renderGuidance();
   if(phase==='bury') updateBuryLabel(); }
 
 /* ===== 控制栏 ===== */
 function setControls(html){ document.getElementById('controls').innerHTML=html; }
 function baseControls(){ setControls(
   `<button id="bPlay">出牌</button><button id="bHint" class="ghost">提示</button>`+
-  `<button id="bSort" class="ghost">理牌</button><button id="bHelp" class="ghost">规则</button>`);
+  `<button id="bSort" class="ghost">${sortLabelSj()}</button><button id="bSpeed" class="ghost">速度：${speedLabel()}</button>`+
+  `<button id="bReset" class="ghost">重开整场</button><button id="bHelp" class="ghost">规则</button>`);
   bPlay.onclick=onPlay; bHint.onclick=onHint;
-  bSort.onclick=()=>{ sortHand(players[0].hand); renderHand(); };
+  bSort.onclick=cycleSortSj;
+  document.getElementById('bSpeed').onclick=()=>{
+    speedMode = speedMode==='normal'?'fast':(speedMode==='fast'?'slow':'normal');
+    try{ localStorage.setItem(SPEED_KEY,speedMode); }catch(e){}
+    const b=document.getElementById('bSpeed'); if(b) b.textContent='速度：'+speedLabel();
+    toast('速度：'+speedLabel(),'info',1400);
+  };
+  document.getElementById('bReset').onclick=()=>{ showOverlay('重开整场？','将清空双方等级与庄家进度，从 2 级重新开始。',()=>newGame(true),'确认重开'); };
   bHelp.onclick=openContextHelp; }
 function openContextHelp(){
   let title='升级怎么玩？', body='亮主决定本局主牌。庄家拿底牌后选 8 张埋回去，出牌时必须尽量跟花色和牌型。';
@@ -618,7 +743,11 @@ const DEAL_MS=130, DECLARE_WINDOW_MS=8000;
 function declareLeft(){ return Math.max(0, Math.ceil((declareDeadline-Date.now())/1000)); }
 function stopDeclareTick(){ if(declareTick){ clearInterval(declareTick); declareTick=null; } }
 
-function newGame(){ teamLevels=[2,2]; declarerTeam=0; declarerSeat=0; gameOver=false; firstDeal=true; startDeal(); }
+function newGame(fresh){
+  if(fresh){ clearMatchSj(); teamLevels=[2,2]; declarerTeam=0; declarerSeat=0; }
+  else if(!loadMatchSj()){ teamLevels=[2,2]; declarerTeam=0; declarerSeat=0; }
+  gameOver=false; firstDeal=true; startDeal();
+}
 function showQuickStart(){
   if(localStorage.getItem('shengji_quickstart_seen')==='true') return false;
   showOverlay('第一次玩升级？',
@@ -809,9 +938,14 @@ function finishDeclare(){
 }
 function beginBury(){
   if(declarerSeat!==0){ aiBury(); return; }
-  setControls(`<button id="bBury">埋底 0/8</button><button id="bSort" class="ghost">理牌</button>`+
+  setControls(`<button id="bBury">埋底 0/8</button><button id="bRecBury" class="ghost">推荐埋底</button><button id="bSort" class="ghost">${sortLabelSj()}</button>`+
     `<button id="bHelp" class="ghost">规则</button>`);
-  bBury.onclick=confirmBury; bSort.onclick=()=>{ sortHand(players[0].hand); renderHand(); };
+  bBury.onclick=confirmBury; bSort.onclick=cycleSortSj;
+  document.getElementById('bRecBury').onclick=()=>{
+    selected=new Set(buryPicks(0).map(c=>c.id));
+    renderHand(); renderGuidance(); updateBuryLabel();
+    toast('已按推荐选好 8 张，确认无误再埋底','info',2600);
+  };
   bHelp.onclick=openContextHelp;
   renderAll(); updateBuryLabel();
   log('你拿到底牌，请选 8 张埋入底牌（避免埋分牌/主牌）');
@@ -824,9 +958,8 @@ function confirmBury(){
   Sound.speak("埋底", 0);
   startPlay();
 }
-function aiBury(){
-  const d=players[declarerSeat];
-  let remaining=d.hand.slice(), buried=[];
+function buryPicks(seat){
+  let remaining=players[seat].hand.slice(), buried=[];
   const keyOf=comboKey;
   const tractorIds=new Set();
   for(const group of ['T',...SUITS]){
@@ -863,7 +996,11 @@ function aiBury(){
     buried.push(choice);
     remaining=remaining.filter(c=>c.id!==choice.id);
   }
-  kitty=buried;
+  return buried;
+}
+function aiBury(){
+  const d=players[declarerSeat];
+  kitty=buryPicks(declarerSeat);
   const ids = new Set(kitty.map(c=>c.id));
   d.hand = d.hand.filter(c=>!ids.has(c.id));
   sortHand(d.hand);
@@ -884,7 +1021,7 @@ function takeTurn(){
   renderAll(); updateControls();
   if(seat===0) return;                 // 等人类
   // 开声音时放慢节奏, 让"对+花色+点数"的语音念完再下一手; 静音时保持轻快
-  setTimeout(()=>{ const cards = turnPos===0? aiLead(seat) : aiFollow(seat); commit(seat,cards); }, Sound.muted?550:1000);
+  setTimeout(()=>{ const cards = turnPos===0? aiLead(seat) : aiFollow(seat); commit(seat,cards); }, (Sound.muted?550:1000)*speedMul());
 }
 function updateControls(){ const my=phase==='play'&&trickOrder[turnPos]===0&&!gameOver;
   const bp=document.getElementById('bPlay'), bh=document.getElementById('bHint');
@@ -924,7 +1061,7 @@ function resolveTrick(){
   Sound.play(wt === team(0) ? 'win' : 'pass');
   renderStatus();
   const done = players.every(pl=>pl.hand.length===0);
-  setTimeout(()=>{ if(done) endDeal(); else startTrick(w); }, Sound.muted?900:1300);
+  setTimeout(()=>{ if(done) endDeal(); else startTrick(w); }, (Sound.muted?900:1300)*speedMul());
 }
 
 /* ===== AI ===== */
@@ -1285,7 +1422,21 @@ function onPlay(){ if(!(phase==='play'&&trickOrder[turnPos]===0)) return;
 function onHint(){ if(!(phase==='play'&&trickOrder[turnPos]===0)) return;
   let cards;
   if(turnPos===0) cards=aiLead(0); else cards=aiFollow(0);
-  selected=new Set(cards.map(c=>c.id)); renderHand();
+  selected=new Set(cards.map(c=>c.id)); renderHand(); renderGuidance();
+  const why=[];
+  if(turnPos===0){
+    const c=detectCombo(cards);
+    if(c&&c.type==='tractor') why.push('先打拖拉机试探');
+    else if(cards.some(isTrump)&&!cards.every(isTrump)) why.push('尽量保主牌');
+    else if(cards.every(isTrump)) why.push('用主牌控制');
+    else why.push('领出低张探路');
+  } else {
+    const pv=selectionPreviewSj();
+    if(pv&&pv.text.indexOf('能压住')>=0) why.push('刚好压住当前最大的牌');
+    else if(pv&&pv.text.indexOf('合法')>=0) why.push('不争这墩，垫低牌');
+    if(cards.some(isTrump)&&trick[0]&&trick[0].combo&&trick[0].combo.group!=='T') why.push('缺门时才用主牌将吃');
+  }
+  toast('提示'+(why.length?'：'+why.join('、'):'已选好一手合法牌'),'info',2600);
 }
 
 /* ===== 结算 ===== */
@@ -1319,14 +1470,16 @@ function endDeal(){
     Sound.play(playerWin ? 'win' : 'defeat');
   }
   else if(gain===0) {
-    title=`闲家(${upTxt})达 ${d} 分，平台上台坐庄`;
+    title=`闲家(${upTxt})达 ${d} 分，上台坐庄`;
     Sound.play(playerWin ? 'win' : 'defeat');
   }
   else {
     title=`闲家(${upTxt})达 ${d} 分，升 ${gain} 级并上台坐庄`;
     Sound.play(playerWin ? 'win' : 'defeat');
   }
-  showOverlay(title, body, ()=>{ if(gameOver) newGame(); else startDeal(); }, gameOver?'再来一局':'下一局');
+  body+=levelLadderHtmlSj();
+  if(gameOver) clearMatchSj(); else saveMatchSj();
+  showOverlay(title, body, ()=>{ if(gameOver) newGame(true); else startDeal(); }, gameOver?'再来一局':'下一局');
 }
 
 /* ===== 通用 UI ===== */
@@ -1359,10 +1512,10 @@ function showOverlay(title,body,cb,btn){ document.getElementById('ovTitle').text
 
 document.getElementById('sound-toggle').onclick=()=>Sound.toggleMute();
 Sound.updateToggleButton();
-function syncThemeIcon(){ document.getElementById('theme-toggle').textContent = Theme.get()==='A' ? '毡' : '墨'; }
+function syncThemeIcon(){ const b=document.getElementById('theme-toggle'); b.textContent = Theme.get()==='A' ? '毡' : '墨'; b.title=Theme.get()==='A'?'毡影':'墨玉'; }
 document.getElementById('theme-toggle').onclick=()=>{ Theme.toggle(); syncThemeIcon(); };
 syncThemeIcon();
-function syncOrientIcon(){ document.getElementById('orient-toggle').classList.toggle('active', Orient.pref()!=='auto'); }
+function syncOrientIcon(){ const b=document.getElementById('orient-toggle'); b.classList.toggle('active', Orient.pref()!=='auto'); b.title='横竖屏：'+(Orient.pref()==='auto'?'自动':Orient.pref()==='landscape'?'横屏':'竖屏'); }
 document.getElementById('orient-toggle').onclick=()=>{ Orient.cycle(); syncOrientIcon(); };
 syncOrientIcon();
 baseControls(); newGame();

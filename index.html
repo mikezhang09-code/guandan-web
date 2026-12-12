@@ -33,6 +33,7 @@
       <div class="tag">江淮流行 · 先出完牌</div>
       <div class="game-fit">适合：喜欢组合牌和队友配合</div>
       <p>2 副牌，4 人 2 队，比谁先出完牌。含级牌、红桃百搭、炸弹、进贡还贡，先打过 A 获胜。</p>
+      <span class="cont-line" id="contGd"></span>
       <span class="cta">进入牌局 ›</span>
     </a>
     <a class="game sj" href="shengji.html">
@@ -42,10 +43,17 @@
       <div class="tag">经典 80 分 · 抓分上台</div>
       <div class="game-fit">适合：喜欢算分和判断牌力</div>
       <p>2 副牌，4 人 2 队，叫主埋底，连对拖拉机。闲家抢够 80 分上台，先升过 A 获胜。</p>
+      <span class="cont-line" id="contSj"></span>
       <span class="cta">开始 →</span>
     </a>
   </div>
-  <div class="cg-foot">第一次玩？先看 <a href="help.html#guandan">掼蛋规则</a> 或 <a href="help.html#shengji">升级规则</a></div>
+  <div class="cg-foot">
+    <div>第一次玩？先看 <a href="help.html#guandan">掼蛋规则</a> 或 <a href="help.html#shengji">升级规则</a></div>
+    <div style="margin-top:8px">
+      <button class="segBtn" id="resetGd" type="button">掼蛋重新开始</button>
+      <button class="segBtn" id="resetSj" type="button">升级重新开始</button>
+    </div>
+  </div>
 </div>
 <script>
   var MUTE_KEY = 'game_sound_muted';
@@ -81,6 +89,24 @@
   }
   document.getElementById('orient-toggle').onclick = function(){ Orient.cycle(); syncOrientIcon(); };
   syncOrientIcon();
+
+  var LVL_NAMES=['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
+  function lvlName(v){ return LVL_NAMES[v-2]||''+v; }
+  function syncContinue(){
+    try{
+      var g=JSON.parse(localStorage.getItem('guandan_match_v1')||'null');
+      document.getElementById('contGd').textContent = g&&g.teamLevels
+        ? '继续对局：你方 '+lvlName(g.teamLevels[0])+' 对对方 '+lvlName(g.teamLevels[1]) : '';
+    }catch(e){}
+    try{
+      var s=JSON.parse(localStorage.getItem('shengji_match_v1')||'null');
+      document.getElementById('contSj').textContent = s&&s.teamLevels
+        ? '继续对局：你方 '+lvlName(s.teamLevels[0])+' 对对方 '+lvlName(s.teamLevels[1]) : '';
+    }catch(e){}
+  }
+  document.getElementById('resetGd').onclick=function(){ localStorage.removeItem('guandan_match_v1'); syncContinue(); };
+  document.getElementById('resetSj').onclick=function(){ localStorage.removeItem('shengji_match_v1'); syncContinue(); };
+  syncContinue();
 </script>
 </body>
 </html>

@@ -113,6 +113,21 @@ body {
 .cg-phase span { padding: 2px 7px; border-radius: 8px; border: 1px solid transparent; }
 .cg-phase span.active { color: var(--turn-ink); background: var(--turn-bg); font-weight: 700; }
 .cg-phase span.done { color: var(--accent); border-color: var(--accent-soft); }
+.cg-tracker {
+  flex: 0 0 auto; text-align: center; padding: 0 12px 4px;
+  font-family: var(--font-body); font-size: 11px; color: var(--sub); line-height: 1.45;
+}
+.cg-tracker b { color: var(--accent); font-weight: 700; }
+.seat .void-badge {
+  margin-top: 4px; display: inline-flex;
+  font-family: var(--font-body); font-size: 10px; font-weight: 700; color: var(--card-red);
+  background: rgba(0,0,0,.35); border: 1px solid rgba(229,72,77,.55); border-radius: 9px; padding: 2px 8px;
+}
+.cg-ladder { display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; margin: 10px auto 2px; max-width: 280px; }
+.cg-ladder span { padding: 2px 7px; border: 1px solid var(--panel-edge); border-radius: 8px; font-size: 11px; font-family: var(--font-body); color: var(--sub); }
+.cg-ladder .on-you { background: var(--accent); color: var(--turn-ink); border-color: var(--accent); font-weight: 700; }
+.cg-ladder .on-opp { border-color: var(--card-red); color: var(--card-red); font-weight: 700; }
+.cont-line { display: block; margin-top: 6px; font-size: 11.5px; font-weight: 700; color: var(--accent); }
 
 /* ---------- table ---------- */
 .cg-table { position: relative; flex: 1; min-height: 0; }
@@ -199,7 +214,7 @@ body {
   display: flex; flex-wrap: wrap; overflow: visible; align-items: flex-start;
   justify-content: center; padding: 14px 14px 4px; gap: 10px 0;
 }
-#hand .card { width: 50px; height: 73px; font-size: 15px; padding: 6px 0 0 7px; margin-left: -24px; transition: transform .12s, box-shadow .12s; cursor: pointer; }
+#hand .card { width: 50px; height: 73px; font-size: 15px; padding: 6px 0 0 7px; margin-left: -24px; transition: transform .12s, box-shadow .12s; cursor: pointer; border-color: rgba(0,0,0,.38); box-shadow: 0 2px 5px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.28); }
 #hand .card:first-child { margin-left: 0; }
 #hand .card .r { font-size: 17px; } #hand .card .s { font-size: 15px; }
 #hand .card.sel { transform: translateY(var(--card-lift)); box-shadow: 0 12px 22px -8px var(--accent), 0 0 0 2px var(--accent); }
