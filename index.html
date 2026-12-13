@@ -104,8 +104,8 @@
         ? '继续对局：你方 '+lvlName(s.teamLevels[0])+' 对对方 '+lvlName(s.teamLevels[1]) : '';
     }catch(e){}
   }
-  document.getElementById('resetGd').onclick=function(){ localStorage.removeItem('guandan_match_v1'); syncContinue(); };
-  document.getElementById('resetSj').onclick=function(){ localStorage.removeItem('shengji_match_v1'); syncContinue(); };
+  document.getElementById('resetGd').onclick=function(){ if(!localStorage.getItem('guandan_match_v1')) return; if(!confirm('清空掼蛋的整场进度，从 2 级重新开始？')) return; localStorage.removeItem('guandan_match_v1'); syncContinue(); };
+  document.getElementById('resetSj').onclick=function(){ if(!localStorage.getItem('shengji_match_v1')) return; if(!confirm('清空升级的整场进度，从 2 级重新开始？')) return; localStorage.removeItem('shengji_match_v1'); syncContinue(); };
   syncContinue();
 </script>
 </body>

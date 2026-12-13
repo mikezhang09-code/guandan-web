@@ -19,6 +19,7 @@
   .cg-stat { padding: 1px 6px; border-radius: 7px; border: 1px solid transparent; }
   .cg-stat.cg-stat-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
   .cg-stat.cg-stat-on .cg-stat-lbl { color: var(--accent); font-weight: 700; }
+  .cg-ov-btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
 </style>
 </head>
 <body>
@@ -66,7 +67,7 @@
   <div id="overlay"><div class="cg-modal">
     <h2 id="ovTitle"></h2>
     <div id="ovBody"></div>
-    <button id="ovBtn">继续</button>
+    <div class="cg-ov-btns"><button id="ovCancel" class="ghost" style="display:none">取消</button><button id="ovBtn">继续</button></div>
   </div></div>
 </div>
 
@@ -1063,13 +1064,23 @@ function flash(t){
   if(coach){ coach.textContent=t; coach.classList.add('warn'); }
   Sound.play('warn');
 }
-function showOverlay(title,body,cb,btn){
+// cancelLbl 有值时多一个"取消"按钮(用于确认类弹窗): 默认焦点放在取消上, 回车 / Esc / 点空白处都是取消, 不会误操作
+function showOverlay(title,body,cb,btn,cancelLbl,onCancel){
   document.getElementById('ovTitle').textContent=title;
   document.getElementById('ovBody').innerHTML=body;
   const o=document.getElementById('overlay'); o.style.display='flex';
   const b=document.getElementById('ovBtn'); b.textContent=btn||'继续';
-  b.onclick=()=>{ o.style.display='none'; cb(); };
-  setTimeout(()=>b.focus(),0);                     // 让回车/空格就能确认, 不必非去点那颗按钮
+  const c=document.getElementById('ovCancel');
+  const close=()=>{ o.style.display='none'; o.onclick=null; document.removeEventListener('keydown',onKey); };
+  const cancel=()=>{ close(); if(onCancel) onCancel(); };
+  const onKey=e=>{ if(e.key==='Escape' && cancelLbl){ e.preventDefault(); cancel(); } };
+  b.onclick=()=>{ close(); cb(); };
+  if(c){
+    c.style.display=cancelLbl?'':'none';
+    if(cancelLbl){ c.textContent=cancelLbl; c.onclick=cancel; }
+  }
+  if(cancelLbl){ o.onclick=e=>{ if(e.target===o) cancel(); }; document.addEventListener('keydown',onKey); }
+  setTimeout(()=>(cancelLbl&&c?c:b).focus(),0);   // 确认类弹窗默认聚焦"取消"; 普通弹窗聚焦主按钮, 回车即继续
 }
 
 
@@ -1144,7 +1155,7 @@ document.getElementById('btnSpeed').onclick=()=>{
 };
 syncSpeedBtn();
 document.getElementById('btnReset').onclick=()=>{
-  showOverlay('重开整场？','将清空双方等级与打 A 进度，从 2 级重新开始。',()=>newGame(true),'确认重开');
+  showOverlay('重开整场？','将清空双方等级与打 A 进度，从 2 级重新开始。',()=>newGame(true),'确认重开','取消');
 };
 document.getElementById('sound-toggle').onclick=()=>Sound.toggleMute();
 document.getElementById('report-btn').onclick=reportG;
