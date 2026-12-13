@@ -59,6 +59,7 @@ the rule tests and the simulation gate on PRs and pushes to `main`, but there is
 | `shengji.html` | 升级/拖拉机 (Shengji/Tractor) — full game, self-contained |
 | `help.html` | Illustrated rules for both games (tab-switched, `showTab('guandan'|'shengji')`) |
 | `voices.js` | Generated manifest (`window.VOICE_PHRASES`, `window.VOICE_BASE`) — **do not hand-edit** |
+| `gamelog.js` | `window.GameLog`: JSON download for the ⚑ report button + localStorage stats helpers. Games keep a per-deal in-memory log (`GLOG` / `SLOG`: dealt cards or deck order, declarations, bury, every move, the AI suggestion at each human move) and guard every GameLog call with `if(window.GameLog)` so the headless tests/sims, which load only the inline script, are unaffected |
 | `sfx.js` | Shared SFX engine (`window.SFX`) used by both games' `Sound.play`/`dealSequence`. Card sounds are CC0 Kenney recordings inlined as base64 MP3 on the single `  var DATA = …;` line (regenerate with `tools/gen_sfx.py`, needs numpy + ffmpeg); the playback code below it is hand-written and safe to edit. Cues (win/lose/warn…) are synthesized marimba notes on a C-major pentatonic, through a compressor bus with a short reverb send |
 | `voices/<seat>/<index>.mp3` | Pre-rendered TTS clips; `seat` 0-3 maps to a distinct voice, `index` is the phrase's position in `VOICE_PHRASES` |
 | `tools/gen_voices.py` | Regenerates `voices/` + `voices.js` via Baidu TTS (needs `BAIDU_TTS_API_KEY`/`BAIDU_TTS_SECRET_KEY`) |

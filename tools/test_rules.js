@@ -153,6 +153,15 @@ const GUANDAN_TESTS = `
     const hq=C('H',12), cand2=returnCandidates([hq,C('S',3)]);
     check('掼蛋: 打 Q 时红桃 Q 不能还贡', !cand2.some(c=>c.id===hq.id), names(cand2));
   }
+  // 对局记录: 每一手都记下来(给「这手不对」导出用)
+  {
+    currentLevel=2; lastPlay=null; passed.clear(); finishedOrder=[];
+    players=[0,1,2,3].map(i=>({idx:i,hand:[C('S',3),C('S',4)],finished:false,lastShown:null}));
+    GLOG={moves:[]};
+    const c=players[1].hand[0]; applyPlay(1,[c],{category:'normal',type:'single',len:1,value:3}); applyPass(2);
+    check('掼蛋: 对局记录记下出牌和不出', GLOG.moves.length===2 && GLOG.moves[0].play[0]==='S3' && GLOG.moves[1].pass===true, JSON.stringify(GLOG.moves));
+    GLOG=null;
+  }
   check('掼蛋: 出牌逆时针, 你的下家坐在右手边', NAMES[1]==='右家' && NAMES[3]==='左家', NAMES.join(','));
   this.__results=__results;
 `;

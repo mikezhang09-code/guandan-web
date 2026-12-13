@@ -24,6 +24,8 @@
     <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
     <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
     <button class="cg-icon-btn" id="sound-toggle" type="button" aria-label="切换声音"></button>
+    <button class="cg-icon-btn" id="report-btn" type="button" aria-label="这手 AI 出得不对：导出当前局面" title="这手不对？导出当前局面">⚑</button>
+    <button class="cg-icon-btn" id="stats-btn" type="button" aria-label="战绩" title="战绩">📊</button>
     <h1 class="cg-title">掼蛋</h1>
     <div class="cg-stats">
       <div class="cg-stat"><span class="cg-stat-lbl">你方</span><span class="cg-stat-val" id="lvlYou">2</span></div>
@@ -64,6 +66,7 @@
   </div></div>
 </div>
 
+<script src="gamelog.js"></script>
 <script src="sfx.js"></script>
 <script src="voices.js"></script>
 <script>
@@ -420,7 +423,9 @@ let currentPlayer=0, lastPlay=null, passed=new Set(), finishedOrder=[], gameOver
 let selected=new Set();
 let prevOrder=null;                          // 上一局名次(idx数组)，决定进贡
 let pendingReturns=[], retIndex=0, returnMode=null, tributeLead=0, tributeMsgs=[];
-let playedCardsG=[]; // 本局已打出的牌(公开信息), 只用于记牌计数
+let playedCardsG=[];
+let GLOG=null;                 // 本局记录(只在内存里, 给「这手不对」导出用)
+const cc=c=>c.joker?'J'+c.joker:c.suit+c.rank; // 本局已打出的牌(公开信息), 只用于记牌计数
 const MATCH_KEY='guandan_match_v1';
 const SPEED_KEY='game_speed';
 let speedMode=(()=>{ try{ const v=localStorage.getItem(SPEED_KEY); return (v==='slow'||v==='fast')?v:'normal'; }catch(e){ return 'normal'; } })();
@@ -475,9 +480,10 @@ function startDeal(){
   players.forEach(p=>sortHand(p.hand));
   lastPlay=null; passed.clear(); finishedOrder=[]; selected.clear(); playedCardsG=[];
   returnMode=null; pendingReturns=[]; retIndex=0; tributeMsgs=[];
+  GLOG={game:'guandan', startedAt:new Date().toISOString(), level:currentLevel, prevOrder, dealt:players.map(p=>p.hand.map(cc)), moves:[]};
   log('新一局开始，级牌 '+valueName(currentLevel));
   if(!prevOrder){
-    currentPlayer=Math.floor(Math.random()*4); log('首局由 '+NAMES[currentPlayer]+' 先出'); renderAll();
+    currentPlayer=Math.floor(Math.random()*4); glogStartPlay(currentPlayer); log('首局由 '+NAMES[currentPlayer]+' 先出'); renderAll();
     if(!showQuickStart()) step();
   }   // 首局无进贡, 随机先出
   else runTribute();
@@ -552,6 +558,7 @@ function finalizeTribute(){
   showTributeInfo(tributeMsgs,()=>finishTribute(tributeLead));
 }
 function finishTribute(leader){
+  glogStartPlay(leader);
   lastPlay=null; passed.clear(); players.forEach(p=>p.lastShown=null);
   currentPlayer=leader; renderAll(); step();
 }
@@ -603,6 +610,7 @@ function afterAction(){
   currentPlayer=nextActive(currentPlayer); renderAll(); step();
 }
 function applyPlay(idx,cards,desc){
+  if(GLOG){ GLOG.moves.push(idx===0?{seat:idx, play:cards.map(cc), type:descText(desc), ai:GLOG._sug}:{seat:idx, play:cards.map(cc), type:descText(desc)}); GLOG._sug=undefined; }
   const p=players[idx]; const ids=new Set(cards.map(c=>c.id));
   p.hand=p.hand.filter(c=>!ids.has(c.id));
   lastPlay={player:idx,desc,cards:cards.slice()};
@@ -629,6 +637,7 @@ function callOut(desc, left){
 }
 const PASS_CALLS=['不要','要不起','过','不出']; let passCallIdx=0;   // 轮换, 不用随机数(不影响模拟的随机序列)
 function applyPass(idx){
+  if(GLOG){ GLOG.moves.push(idx===0?{seat:idx, pass:true, ai:GLOG._sug}:{seat:idx, pass:true}); GLOG._sug=undefined; }
   passed.add(idx);
   players[idx].lastShown='pass';
   log(NAMES[idx]+' 不出');
@@ -769,6 +778,8 @@ function endDeal(){
   const pRank=order.indexOf(partner);                 // 0-based 名次
   const gain=[0,3,2,1][pRank];                          // 头游+队友(二游/三游/四游)
   const me=team(0)===winTeam;
+  if(GLOG) GLOG.result={order, gain};
+  recordStatsG(me, gain);
   const sideName=t=>t===0?'你方':'对方';
   const demote=t=>{ teamLevels[t]=2; aFails[t]=0; };    // 三打A未过, 降回2级
   const msgs=[`名次：${order.map((i,n)=>(n+1)+'.'+NAMES[i]).join('  ')}`,
@@ -781,7 +792,7 @@ function endDeal(){
       title=me?'🏆 你方过A，获胜！':'😵 对方过A，你方失败';
       msgs.push(`${sideName(winTeam)}在 A 上${gain===3?'双下':'1、3名'}，过 A 获胜！`);
       Sound.play(me?'victory':'defeat');
-      msgs.push(levelLadderHtml()); clearMatch();
+      msgs.push(levelLadderHtml()); clearMatch(); recordMatchG(me);
       showOverlay(title,msgs.join('<br>'),()=>newGame(true),'再来一局');
       return;
     }
@@ -827,13 +838,13 @@ function onPlay(){
   if(!sel.length){ flash('请选择要出的牌'); return; }
   const d=choosePlay(evaluateSelection(sel,currentLevel), lastPlay?lastPlay.desc:null);
   if(!d){ flash(lastPlay?'打不过上家 / 不是合法牌型':'不是合法牌型'); return; }
-  selected.clear();
+  selected.clear(); glogSuggest();
   applyPlay(0,sel,d);
   afterAction();
 }
 function onPass(){
   if(currentPlayer!==0||gameOver||!lastPlay) return;
-  selected.clear(); applyPass(0); afterAction();
+  selected.clear(); glogSuggest(); applyPass(0); afterAction();
 }
 let hintPool=[], hintIdx=0, hintSig='';
 function onHint(){
@@ -1047,6 +1058,59 @@ function showOverlay(title,body,cb,btn){
   setTimeout(()=>b.focus(),0);                     // 让回车/空格就能确认, 不必非去点那颗按钮
 }
 
+
+/* ============================ 反馈与战绩 ============================ */
+const STATS_KEY_G='guandan_stats_v1';
+const STATS_DEF_G={deals:0, headWins:0, doubleDowns:0, levelsUp:0, oppLevelsUp:0, matchesWon:0, matchesLost:0};
+function glogStartPlay(leader){
+  if(!GLOG) return;
+  GLOG.tribute=tributeMsgs.slice(); GLOG.leader=leader;
+  GLOG.handsAtPlay=players.map(p=>p.hand.map(cc));
+}
+function glogSuggest(){                    // 你出牌前, 先记下 AI 在同一局面会怎么出
+  if(!GLOG) return;
+  try{ const m=aiMove(0); GLOG._sug = m ? {play:m.cards.map(cc), type:descText(m.desc)} : 'pass'; }catch(e){ GLOG._sug=null; }
+}
+function recordStatsG(me, gain){
+  if(!window.GameLog) return;
+  const st=GameLog.loadStats(STATS_KEY_G, STATS_DEF_G);
+  st.deals++; if(me){ st.headWins++; st.levelsUp+=gain; if(gain===3) st.doubleDowns++; } else st.oppLevelsUp+=gain;
+  GameLog.saveStats(STATS_KEY_G, st);
+}
+function recordMatchG(me){
+  if(!window.GameLog) return;
+  const st=GameLog.loadStats(STATS_KEY_G, STATS_DEF_G); if(me) st.matchesWon++; else st.matchesLost++;
+  GameLog.saveStats(STATS_KEY_G, st);
+}
+function overlayOpen(){ const o=document.getElementById('overlay'); return o && o.style.display==='flex'; }
+function showStatsG(){
+  if(!window.GameLog) return;
+  if(overlayOpen()){ toast('请先关闭当前窗口','info',1600); return; }
+  const st=GameLog.loadStats(STATS_KEY_G, STATS_DEF_G);
+  const body=GameLog.table([
+    ['已打局数', st.deals], ['你方头游', st.headWins+'（'+GameLog.pct(st.headWins,st.deals)+'）'],
+    ['你方双下', st.doubleDowns], ['你方共升级', st.levelsUp+' 级'], ['对方共升级', st.oppLevelsUp+' 级'],
+    ['整场胜 / 负', st.matchesWon+' / '+st.matchesLost]])+
+    `<div style="opacity:.6;font-size:12px">从 ${st.since||'—'} 开始统计，只保存在这台设备上</div>`+
+    '<button id="statsReset" class="ghost" style="margin-top:8px">清空战绩</button>';
+  showOverlay('📊 战绩', body, ()=>{}, '关闭');
+  const rb=document.getElementById('statsReset');
+  if(rb) rb.onclick=()=>{ GameLog.clearStats(STATS_KEY_G); document.getElementById('overlay').style.display='none'; toast('战绩已清空','info',1600); };
+}
+function reportG(){
+  if(!window.GameLog || !GLOG){ toast('牌局还没开始','info',1600); return; }
+  const note=window.prompt('这手哪里不对？简单写一句（可以留空）','');
+  if(note===null) return;
+  let aiNow=null;
+  if(currentPlayer===0 && !returnMode && !gameOver){ try{ const m=aiMove(0); aiNow=m?{play:m.cards.map(cc),type:descText(m.desc)}:'pass'; }catch(e){} }
+  const {_sug, ...logData}=GLOG;
+  const name=GameLog.download('guandan-report', {game:'guandan', format:1, reportedAt:new Date().toISOString(), note,
+    teamLevels:teamLevels.slice(), aFails:aFails.slice(), level:currentLevel, log:logData,
+    now:{currentPlayer, lastPlay: lastPlay?{player:lastPlay.player, type:descText(lastPlay.desc), cards:lastPlay.cards.map(cc)}:null,
+         passed:[...passed], finished:finishedOrder.map(p=>p.idx), hands:players.map(p=>p.hand.map(cc)), aiWouldPlay:aiNow}});
+  toast('已导出 '+name+'，把这个文件发给开发者就行','info',3600);
+}
+
 /* ============================ 绑定 & 启动 ============================ */
 document.getElementById('btnPlay').onclick=onPlay;
 document.getElementById('btnPass').onclick=onPass;
@@ -1069,6 +1133,8 @@ document.getElementById('btnReset').onclick=()=>{
   showOverlay('重开整场？','将清空双方等级与打 A 进度，从 2 级重新开始。',()=>newGame(true),'确认重开');
 };
 document.getElementById('sound-toggle').onclick=()=>Sound.toggleMute();
+document.getElementById('report-btn').onclick=reportG;
+document.getElementById('stats-btn').onclick=showStatsG;
 Sound.updateToggleButton();
 function syncThemeIcon(){
   const btn=document.getElementById('theme-toggle');
