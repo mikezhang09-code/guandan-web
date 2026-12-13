@@ -32,6 +32,18 @@ node tools/simulate_shengji.js 300
   them `*Old`, and keeps rule functions (its `RULES` list) on the new version. Add new pure rule helpers
   to `RULES`. Self-vs-self gives exactly 50% / 0. Several "obviously good" heuristics measured negative
   this way, so don't ship AI tweaks on intuition alone.
+- Shengji's knobs are `const AI_PARAMS_S = {...};` (read via `aiParamsS`, which callers/tuner swap per seat);
+  `node tools/tune_ai.js shengji` tunes them. Weight tuning alone found nothing beyond noise. What helped: trump
+  pulling (`pullStrong`/`pullMin`/`pullRatio`/`pullStop` in `leadCandidateScore`) plus per-opponent card memory
+  (`mem`: `oppMayBeat` uses `voidGroups`, which now also records trump voids) — ~+0.07 levels/deal over 3000 games.
+  With `pullStrong=pullStop=mem=0` behaviour is identical to the previous AI.
+- Guandan's AI knobs live on one line, `const AI_PARAMS_G = {...};` (single-line JSON, documented just above it);
+  `aiMove(idx, P)` reads them. `node tools/tune_ai.js [--apply]` hill-climbs over its `SPACE` against the current
+  defaults (screen → confirm on other deals → holdout on unseen deals; accepts only if the holdout 95% interval is
+  above zero), disqualifies any parameter set that produces an illegal move, and with `--apply` rewrites only that
+  line then runs the rule tests and the CI gate, restoring the file on failure. `--start/--round-offset/--no-holdout`
+  let you run it one round at a time when memory is tight. New knobs: add to `AI_PARAMS_G` with a default that
+  reproduces current behaviour, and to `SPACE`.
 - Simulators read `HEAD` via `git show`, so they need git and a checkout.
 
 Deployment is automatic: GitHub Pages serves the `main` branch root, so anything pushed to `main` goes
@@ -103,9 +115,10 @@ Game-specific mechanics worth knowing before touching logic:
   `aiBury`). AI only uses public info: own hand, played cards, kitty if dealer, and `voidGroups`
   inferred from the table — never other players' hands.
 
-Deliberate simplifications (documented in the README): no penalty for a failed throw; following a longer
-tractor doesn't require a "shorter tractor + pairs" combination; first deal with no declaration makes the
-human dealer at NT. Don't "fix" those without checking they're not deliberate scope decisions.
+Deliberate simplifications (documented in the README): following a longer tractor doesn't require a
+"shorter tractor + pairs" combination; first deal with no declaration makes the human dealer at NT (real rules
+redeal). A failed throw costs `throwPenaltyPerCard` points per withdrawn card (user setting, 10/20/0, localStorage
+`shengji_throw_penalty`; `throwFailed` → `throwPenalty`, applied in `endDeal`); later deals with no declaration pick trump by flipping the kitty (`kittyTrumpSj`). Don't "fix" those without checking they're not deliberate scope decisions.
 
 ## Voice phrase manifest
 
