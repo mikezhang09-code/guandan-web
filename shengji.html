@@ -13,15 +13,15 @@
   /* 本文件只保留座位/牌堆的具体坐标, 以及本页独有的结构(出牌区独立于座位、按列堆叠卡牌+徽标)。
      视觉 token 与共用组件样式都在 theme.css 里。 */
   #seat2 { top:6px; left:50%; transform:translateX(-50%); }
-  #seat1 { top:37%; left:6%; transform:translateY(-50%); }
-  #seat3 { top:37%; right:6%; transform:translateY(-50%); }
+  #seat1 { top:37%; right:6%; transform:translateY(-50%); }
+  #seat3 { top:37%; left:6%; transform:translateY(-50%); }
   #seat0 { bottom:3%; left:50%; transform:translateX(-50%); }
   /* 出牌区集中到牌桌中央(各家朝中间打), 独立于座位定位; 按列堆叠: 牌行在上, 徽标(当前最大/赢墩)在下 */
   .played { position:absolute; flex-direction:column; align-items:center; max-width:min(230px,42vw); }
   #play2 { top:20%; left:50%; transform:translateX(-50%); }
   #play0 { bottom:22%; left:50%; transform:translateX(-50%); }
-  #play1 { top:46%; left:13%; transform:translateY(-50%); }
-  #play3 { top:46%; right:13%; transform:translateY(-50%); }
+  #play1 { top:46%; right:13%; transform:translateY(-50%); }
+  #play3 { top:46%; left:13%; transform:translateY(-50%); }
 </style>
 </head>
 <body>
@@ -49,8 +49,8 @@
   <div class="cg-table">
     <div class="cg-center" id="center-hint"></div>
     <div class="seat" id="seat2"><span class="name">对家(队友)</span><div class="count"></div></div>
-    <div class="seat" id="seat1"><span class="name">左家</span><div class="count"></div></div>
-    <div class="seat" id="seat3"><span class="name">右家</span><div class="count"></div></div>
+    <div class="seat" id="seat1"><span class="name">右家</span><div class="count"></div></div>
+    <div class="seat" id="seat3"><span class="name">左家</span><div class="count"></div></div>
     <div class="seat" id="seat0"></div>
     <!-- 出牌区: 集中在牌桌中央 -->
     <div class="played" id="play2"></div>
@@ -197,7 +197,7 @@ window.addEventListener('touchstart', () => Sound.init(), { once: true });
 /* ===== 基础 ===== */
 const SUITS=['S','H','C','D'], SUIT_SYM={S:'♠',H:'♥',C:'♣',D:'♦'}, RED=new Set(['H','D']);
 const SUIT_NAME={S:'黑桃',H:'红桃',C:'梅花',D:'方块',NT:'无主'};
-const NAMES=['你','左家','对家','右家'];
+const NAMES=['你','右家','对家','左家'];   // 出牌逆时针: 你 → 右家(下家) → 对家 → 左家(上家)
 const team=i=>i%2;
 let uid=0;
 function makeDeck(){ const d=[]; for(let k=0;k<2;k++){
@@ -213,6 +213,7 @@ let players=[], kitty=[], gameOver=false;
 let phase='', trick=[], trickOrder=[], turnPos=0, leadSeat=0, lastTrickInfo=null;
 let playedCards=[];
 let voidGroups=[];
+let throwPenalty=[0,0];        // 本局各队甩牌失败被罚的分
 let teamPoints=[0,0];           // 各队本局收到的分(只闲家分用于结算)
 let selected=new Set();
 let sortModeSj='trump'; // trump 主牌优先 | suit 按花色 | rank 按大小
@@ -374,7 +375,8 @@ function trickWinner(){
     let winner=trick[0].seat, ruffed=false, ruffTop=-1; const N=lead.size;
     for(let i=1;i<trick.length;i++){ const t=trick[i];
       if(lead.group!=='T' && t.cards.length===N && t.cards.every(isTrump) && coversThrowShape(trick[0].cards, t.cards)){
-        const top=Math.max(...t.cards.map(tval));
+        // 甩牌里有对子时, 几家毙牌比的是各自最大的主牌对子; 没有对子才比最大的单张
+        const top=lead.pairs>0 ? oppMaxPairVal(t.cards) : Math.max(...t.cards.map(tval));
         if(!ruffed || top>ruffTop){ ruffed=true; ruffTop=top; winner=t.seat; }
       }
     }
@@ -601,9 +603,11 @@ function setControls(html){ document.getElementById('controls').innerHTML=html; 
 function baseControls(){ setControls(
   `<button id="bPlay">出牌</button><button id="bHint" class="ghost">提示</button>`+
   `<button id="bSort" class="ghost">${sortLabelSj()}</button><button id="bSpeed" class="ghost">速度：${speedLabel()}</button>`+
+  `<button id="bThrowPen" class="ghost">${throwPenLabel()}</button>`+
   `<button id="bReset" class="ghost">重开整场</button><button id="bHelp" class="ghost">规则</button>`);
   bPlay.onclick=onPlay; bHint.onclick=onHint;
   bSort.onclick=cycleSortSj;
+  document.getElementById('bThrowPen').onclick=cycleThrowPenalty;
   document.getElementById('bSpeed').onclick=()=>{
     speedMode = speedMode==='normal'?'fast':(speedMode==='fast'?'slow':'normal');
     try{ localStorage.setItem(SPEED_KEY,speedMode); }catch(e){}
@@ -647,7 +651,7 @@ function startDeal(){
   trumpSuit=null; declaration=null; declareSig='';
   dealPile=shuffle(makeDeck());
   players=[0,1,2,3].map(i=>({idx:i,hand:[],lastShown:null}));
-  kitty=[]; teamPoints=[0,0]; selected.clear(); trick=[]; lastTrickInfo=null; playedCards=[];
+  kitty=[]; teamPoints=[0,0]; throwPenalty=[0,0]; selected.clear(); trick=[]; lastTrickInfo=null; playedCards=[];
   voidGroups=[0,1,2,3].map(()=>new Set());
   dealIdx=0; phase='deal';
   log(`新一局：打 ${rankText({rank:level})}　发牌中…摸到级牌(${rankText({rank:level})})可亮主`);
@@ -810,9 +814,15 @@ function finishDeclare(){
   if(declaration){
     trumpSuit=declaration.suit;
     if(firstDeal){ declarerSeat=declaration.seat; declarerTeam=team(declarerSeat); }
+  } else if(firstDeal){
+    trumpSuit='NT'; declarerSeat=0; declarerTeam=0;     // 首局无人亮 → 你坐庄、无主(本游戏的简化, 正式规则是重新发牌)
   } else {
-    trumpSuit='NT';
-    if(firstDeal){ declarerSeat=0; declarerTeam=0; }   // 首局无人亮 → 你坐庄、无主
+    // 以后各局无人亮主: 底牌逐张翻开, 翻到级牌就定那门为主; 都不是级牌则按最大的一张(不算王)定主
+    const k=kittyTrumpSj(kitty);
+    trumpSuit=k.suit;
+    const shown=kitty.slice(0,k.idx+1);
+    log(`无人亮主，翻底定主：${cardsTextSj(shown)} → 主 ${SUIT_NAME[trumpSuit]}`);
+    toast(`无人亮主，翻底定主：主 ${SUIT_NAME[trumpSuit]}（${k.how==='level'?'翻到级牌 '+cardsTextSj([kitty[k.idx]]):'底牌最大 '+cardsTextSj([kitty[k.idx]])}）`,'info',3600);
   }
   firstDeal=false;
   level=teamLevels[declarerTeam]; buildSeq();
@@ -821,6 +831,13 @@ function finishDeclare(){
   // 庄家拿底牌
   const d=players[declarerSeat]; d.hand.push(...kitty); kitty=[]; sortHand(d.hand);
   phase='bury'; renderAll(); beginBury();
+}
+// 翻底定主: 返回 {suit, idx(决定花色的那张在底牌里的位置), how:'level'|'high'}
+function kittyTrumpSj(cards){
+  for(let i=0;i<cards.length;i++){ const c=cards[i]; if(!c.joker && c.rank===level) return {suit:c.suit, idx:i, how:'level'}; }
+  let best=-1;
+  for(let i=0;i<cards.length;i++){ const c=cards[i]; if(c.joker) continue; if(best<0 || c.rank>cards[best].rank) best=i; }   // 一样大取先翻到的
+  return best<0 ? {suit:'NT', idx:cards.length-1, how:'high'} : {suit:cards[best].suit, idx:best, how:'high'};
 }
 function beginBury(){
   if(declarerSeat!==0){ aiBury(); return; }
@@ -907,7 +924,14 @@ function takeTurn(){
   renderAll(); updateControls();
   if(seat===0) return;                 // 等人类
   // 开声音时放慢节奏, 让"对+花色+点数"的语音念完再下一手; 静音时保持轻快
-  setTimeout(()=>{ const cards = turnPos===0? aiLead(seat) : aiFollow(seat); commit(seat,cards); }, (Sound.muted?550:1000)*speedMul());
+  setTimeout(()=>{
+    let cards = turnPos===0? aiLead(seat) : aiFollow(seat);
+    if(turnPos===0 && !detectCombo(cards)){          // AI 甩牌也按同一规则判定(AI 只甩稳的, 正常不会失败)
+      const tw=validateThrow(cards), fail=tw.ok ? throwBeatable(cards, tw.group, seat) : null;
+      if(fail){ const pen=throwFailed(seat, cards, fail); toast(`${NAMES[seat]} 甩牌失败`+(pen?`，罚 ${pen} 分`:''),'warn',2200); cards=fail; }
+    }
+    commit(seat,cards);
+  }, (Sound.muted?550:1000)*speedMul());
 }
 function updateControls(){ const my=phase==='play'&&trickOrder[turnPos]===0&&!gameOver;
   const bp=document.getElementById('bPlay'), bh=document.getElementById('bHint');
@@ -934,7 +958,29 @@ function commit(seat,cards){
   playedCards.push(...cards);
   log(`${NAMES[seat]} 出 ${cards.map(rankText).join('')}`);
   Sound.play('play', seat, {n:cards.length});
+  const call=callOutSj(seat,cards,combo);
+  if(call) Sound.speak(call, seat);
   turnPos++; takeTurn();
+}
+/* 报牌语音: 只报领出的那一手(单张"黑桃 a"、对子"对 黑桃 a"、拖拉机、甩牌),
+   跟牌不报 —— 每墩四家都报太吵; 唯一例外是缺门用主牌毙下来、当前赢墩时报"毙了"。 */
+const VOICE_RANK_SJ=['二','三','四','五','六','七','八','九','十','j','q','k','a'];
+function voiceCardSj(c){
+  if(c.joker) return [c.joker==='B'?'大王':'小王'];
+  return [SUIT_NAME[c.suit], VOICE_RANK_SJ[c.rank-2]];
+}
+function callOutSj(seat,cards,combo){
+  if(turnPos===0){
+    if(!combo) return null;
+    if(combo.type==='single') return voiceCardSj(cards[0]);
+    if(combo.type==='pair') return cards[0].joker ? ['对'+(cards[0].joker==='B'?'大王':'小王')] : ['对', ...voiceCardSj(cards[0])];
+    if(combo.type==='tractor') return ['拖拉机'];
+    if(combo.type==='throw') return ['甩牌'];
+    return null;
+  }
+  const lead=trick[0].combo;
+  if(lead && lead.group!=='T' && cards.every(isTrump) && trickWinner()===seat) return ['毙了'];
+  return null;
 }
 function resolveTrick(){
   renderAll();          // 关键: 渲染最后一手(否则第4家的牌/牌数不显示, 取消轮到高亮)
@@ -1193,6 +1239,23 @@ function oppMaxPairVal(og){                    // 某玩家该组内最大对子
   for(const c of og){ const k=comboKey(c); m[k]=(m[k]||0)+1; if(m[k]>=2) best=Math.max(best,tval(c)); }
   return best;
 }
+// 甩牌失败: 只能出被压住的那一手, 收回的每张牌罚 10 分(甩牌方是闲家就从闲家分里扣, 是庄家就加给闲家)
+// 罚分可在控制栏「甩牌罚分」切换: 每张 10 分(默认) / 每张 20 分 / 不罚; 选择存在 localStorage
+const THROW_PEN_KEY='shengji_throw_penalty', THROW_PEN_OPTIONS=[10,20,0];
+let throwPenaltyPerCard=(()=>{ try{ const v=+localStorage.getItem(THROW_PEN_KEY); return THROW_PEN_OPTIONS.includes(v)&&localStorage.getItem(THROW_PEN_KEY)!==null ? v : 10; }catch(e){ return 10; } })();
+function throwPenLabel(){ return throwPenaltyPerCard ? `甩牌罚分：${throwPenaltyPerCard}/张` : '甩牌罚分：关'; }
+function cycleThrowPenalty(){
+  throwPenaltyPerCard=THROW_PEN_OPTIONS[(THROW_PEN_OPTIONS.indexOf(throwPenaltyPerCard)+1)%THROW_PEN_OPTIONS.length];
+  try{ localStorage.setItem(THROW_PEN_KEY, String(throwPenaltyPerCard)); }catch(e){}
+  const b=document.getElementById('bThrowPen'); if(b) b.textContent=throwPenLabel();
+  toast(throwPenaltyPerCard ? `甩牌失败每收回一张罚 ${throwPenaltyPerCard} 分（本局结算起生效）` : '甩牌失败不罚分','info',2200);
+}
+function throwFailed(seat, sel, forced){
+  const back=sel.length-forced.length, pen=back*throwPenaltyPerCard;
+  throwPenalty[team(seat)]+=pen;
+  log(`${NAMES[seat]} 甩牌失败，收回 ${back} 张`+(pen?`，罚 ${pen} 分`:''));
+  return pen;
+}
 function smallestOf(sel){ return sel.slice().sort((a,b)=>tval(a)-tval(b))[0]; }
 function cardsTextSj(cards){ return cards.map(c=>c.joker?(c.joker==='B'?'大王':'小王'):(SUIT_SYM[c.suit]+rankText(c))).join(' '); }
 function pairCardsOf(sel,rep){ return sel.filter(c=>comboKey(c)===comboKey(rep)).slice(0,2); }
@@ -1330,7 +1393,8 @@ function onPlay(){ if(!(phase==='play'&&trickOrder[turnPos]===0)) return;
       if(!tw.ok){ flash(tw.why); return; }
       const fail=throwBeatable(sel, tw.group, 0);
       if(fail){
-        flash(`甩牌失败：${cardsTextSj(fail)} 会被压住，只能出这一手`);
+        const pen=throwFailed(0, sel, fail);
+        flash(`甩牌失败：${cardsTextSj(fail)} 会被压住，只能出这一手`+(pen?`，罚 ${pen} 分`:''));
         selected.clear(); commit(0,fail); return;
       }
     }
@@ -1370,12 +1434,16 @@ function endDeal(){
     mult=Math.pow(2, pairs+1);   // 抠底倍率=2^(对子数+1): 单张2 对子4 两连对8 三连对16 …
     bonus=kittyPts * mult; d+=bonus;
   }
+  const penDef=throwPenalty[def], penDec=throwPenalty[declarerTeam];
+  d=Math.max(0, d-penDef)+penDec;                 // 甩牌罚分: 闲家甩失败扣闲家分, 庄家甩失败加给闲家
   const dealLevel=level; let body, title, win=false;
   body=`闲家(${def===0?'你方':'对方'})得分：<b>${teamPoints[def]}</b>`+
-       (bonus?` ＋扣底翻倍 ${bonus}（底分${kittyPts}×${mult}）= <b>${d}</b>`:'')+`<br>底牌：${kitty.map(rankText).join(' ')||'无'}`;
+       (bonus?` ＋扣底翻倍 ${bonus}（底分${kittyPts}×${mult}）`:'')+
+       (penDef?` －闲家甩牌罚分 ${penDef}`:'')+(penDec?` ＋庄家甩牌罚分 ${penDec}`:'')+
+       ((bonus||penDef||penDec)?` = <b>${d}</b>`:'')+`<br>底牌：${kitty.map(rankText).join(' ')||'无'}`;
   let newTeam, newSeat, gain=0, who;
   if(d<80){ who=declarerTeam; gain = d===0?3 : d<40?2 : 1; newTeam=declarerTeam; newSeat=(declarerSeat+2)%4; }
-  else { who=def; gain = d<120?0 : d<160?1 : d<200?2 : 3; newTeam=def; newSeat=(declarerSeat+1)%4; }
+  else { who=def; gain = Math.floor((d-80)/40); newTeam=def; newSeat=(declarerSeat+1)%4; }   // 80 上台, 之后每 40 分升一级(扣底翻倍后可超过 200)
   if(d<80 && dealLevel===14){ gameOver=true; win=true; }
   if(!gameOver){ teamLevels[who]=Math.min(14, teamLevels[who]+gain); }
   declarerTeam=newTeam; declarerSeat=newSeat;

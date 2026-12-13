@@ -121,6 +121,39 @@ const GUANDAN_TESTS = `
     check('掼蛋: 双下时较小的贡牌给二游', players[3].hand.some(c=>c.id===smallK.id), '二游手牌: '+names(players[3].hand));
     check('掼蛋: 贡牌大者先出', tributeLead===0, 'tributeLead='+tributeLead);
   }
+  // 双下且两张贡牌一样大: 贡左还右 —— 头游收他下家(头游+1)的贡牌, 由这个人先出
+  {
+    currentLevel=2;
+    players=[0,1,2,3].map(i=>({idx:i,hand:[],finished:false,lastShown:null}));
+    const a0=C('S',14), a2=C('D',14);
+    players[0].hand=[a0,C('C',3)]; players[2].hand=[a2,C('C',4)];
+    players[1].hand=[C('H',9)]; players[3].hand=[C('S',9)];
+    prevOrder=[1,3,2,0];                                    // 头游 1, 二游 3; 头游的下家是 2
+    runTribute();
+    check('掼蛋: 贡牌一样大时头游收他下家的贡牌', players[1].hand.some(c=>c.id===a2.id), '头游手牌: '+names(players[1].hand));
+    check('掼蛋: 贡牌一样大时由贡给头游的人先出', tributeLead===2, 'tributeLead='+tributeLead);
+  }
+  // 三带二可以带一对王
+  {
+    const fh=evaluateSelection([C('S',9),C('H',9),C('D',9),J('B'),J('B')],2);
+    check('掼蛋: 三张带一对大王是三带二', fh.some(d=>d.type==='fullhouse'&&d.value===9), fh.map(d=>d.type).join(','));
+    const bad=evaluateSelection([C('S',9),C('H',9),C('D',9),J('B'),J('S')],2);
+    check('掼蛋: 大小王各一张不算对子, 不能带', !bad.some(d=>d.type==='fullhouse'));
+    const w=evaluateSelection([C('S',9),C('D',9),C('H',5),J('S'),J('S')],5);   // 百搭补成三张
+    check('掼蛋: 百搭补三张再带王对', w.some(d=>d.type==='fullhouse'&&d.value===9));
+    const mv=genMoves([C('S',9),C('H',9),C('D',9),J('S'),J('S'),C('C',4)],2);
+    check('掼蛋: 候选牌里有三带王对', mv.some(m=>m.length===5&&m.filter(c=>c.joker).length===2));
+  }
+  // 还贡: 规则只限点数 ≤10, 打 7 时红桃 7(百搭)也能还
+  {
+    currentLevel=7;
+    const h7=C('H',7), cand=returnCandidates([h7,C('S',13),C('C',14)]);
+    check('掼蛋: 还贡可以还点数 ≤10 的红桃级牌', cand.some(c=>c.id===h7.id), names(cand));
+    currentLevel=12;
+    const hq=C('H',12), cand2=returnCandidates([hq,C('S',3)]);
+    check('掼蛋: 打 Q 时红桃 Q 不能还贡', !cand2.some(c=>c.id===hq.id), names(cand2));
+  }
+  check('掼蛋: 出牌逆时针, 你的下家坐在右手边', NAMES[1]==='右家' && NAMES[3]==='左家', NAMES.join(','));
   this.__results=__results;
 `;
 
@@ -174,7 +207,46 @@ const SHENGJI_TESTS = `
     const tractorRuff=[C('S',3),C('S',3),C('S',4),C('S',4),C('S',8)];
     trick=[{seat:0,cards:thrT,combo:makeThrowCombo(thrT,'H')},{seat:2,cards:tractorRuff,combo:detectCombo(tractorRuff)}];
     check('升级: 主拖拉机能毙含拖拉机的甩牌', trickWinner()===2, 'winner='+trickWinner());
+    // 两家都毙: 甩牌带对子时比最大的主牌对子, 不是比最大的单张
+    const r1=[C('S',3),C('S',3),C('S',14)], r2=[C('S',5),C('S',5),C('S',4)];
+    trick=[{seat:0,cards:thr,combo:makeThrowCombo(thr,'H')},{seat:1,cards:r1,combo:detectCombo(r1)},{seat:2,cards:r2,combo:detectCombo(r2)}];
+    check('升级: 两家毙甩牌时对子大的赢(不看单张)', trickWinner()===2, 'winner='+trickWinner());
   }
+  // 闲家得分超过 200(扣底翻倍): 240 分升 4 级
+  {
+    setTrump(2,'S'); declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; gameOver=false;
+    teamPoints=[0,240]; kitty=[]; lastTrickInfo=null;
+    endDeal();
+    check('升级: 闲家 240 分升 4 级并上台', teamLevels[1]===6 && declarerTeam===1, 'teamLevels='+teamLevels+' declarerTeam='+declarerTeam);
+    declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; teamPoints=[0,195]; endDeal();
+    check('升级: 闲家 195 分升 2 级', teamLevels[1]===4, 'teamLevels='+teamLevels);
+  }
+  // 甩牌失败罚分: 收回的每张 10 分
+  {
+    setTrump(2,'S'); declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; gameOver=false;
+    players=[0,1,2,3].map(i=>({idx:i,hand:[],lastShown:null}));
+    const sel=[C('H',14),C('H',12),C('H',12),C('H',9)], forced=[sel[1],sel[2]];
+    throwPenalty=[0,0]; throwPenaltyPerCard=10;
+    check('升级: 甩 4 张失败只出 2 张, 罚 20 分', throwFailed(1, sel, forced)===20 && throwPenalty[1]===20, 'throwPenalty='+throwPenalty);
+    teamPoints=[0,90]; kitty=[]; lastTrickInfo=null; endDeal();
+    check('升级: 闲家 90 分被罚 20 分后只有 70 分, 庄家守住', declarerTeam===0, 'declarerTeam='+declarerTeam);
+    declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; throwPenalty=[30,0]; teamPoints=[0,60]; endDeal();
+    check('升级: 庄家甩牌罚 30 分加给闲家, 闲家 60+30=90 上台', declarerTeam===1, 'declarerTeam='+declarerTeam);
+    throwPenaltyPerCard=20; throwPenalty=[0,0];
+    check('升级: 罚分设为每张 20 分时, 收回 2 张罚 40 分', throwFailed(1, sel, forced)===40);
+    throwPenaltyPerCard=0; throwPenalty=[0,0];
+    check('升级: 罚分关掉时不罚分', throwFailed(1, sel, forced)===0 && throwPenalty[1]===0, 'throwPenalty='+throwPenalty);
+    throwPenaltyPerCard=10;
+  }
+  // 翻底定主
+  {
+    setTrump(5,null); level=5;
+    let k=kittyTrumpSj([C('S',3),C('D',14),C('C',5),C('H',5),C('S',9),C('S',8),C('D',2),C('C',4)]);
+    check('升级: 翻底先翻到级牌就定那门(梅花 5)', k.suit==='C' && k.idx===2 && k.how==='level', JSON.stringify(k));
+    k=kittyTrumpSj([C('S',3),J('B'),C('D',13),C('C',13),C('S',9),C('H',8),C('D',2),C('C',4)]);
+    check('升级: 没有级牌按最大的一张, 一样大取先翻到的(方块 K)', k.suit==='D' && k.idx===2, JSON.stringify(k));
+  }
+  check('升级: 出牌逆时针, 你的下家坐在右手边', NAMES[1]==='右家' && NAMES[3]==='左家', NAMES.join(','));
   // 甩牌失败: 强制出被压住的那一手, 而不是整组里最小的单张
   {
     setTrump(2,'S');

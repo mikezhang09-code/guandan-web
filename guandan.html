@@ -12,8 +12,8 @@
 <style>
   /* 本文件只保留座位/牌堆的具体坐标 —— 视觉 token 与共用组件样式都在 theme.css 里 */
   #seat2 { top: 6px; left: 50%; transform: translateX(-50%); }      /* partner top */
-  #seat1 { top: 38%; left: 4%; transform: translateY(-50%); }       /* left */
-  #seat3 { top: 38%; right: 4%; transform: translateY(-50%); }      /* right */
+  #seat1 { top: 38%; right: 4%; transform: translateY(-50%); }      /* right: 下家(你之后出牌) */
+  #seat3 { top: 38%; left: 4%; transform: translateY(-50%); }       /* left: 上家(你之前出牌) */
   #seat0 { bottom: 2%; left: 50%; transform: translateX(-50%); display:none; }
 </style>
 </head>
@@ -38,8 +38,8 @@
   <div class="cg-table">
     <div class="cg-center cg-center-watermark" id="center-hint">掼蛋</div>
     <div class="seat" id="seat2"><span class="name">对家(队友)</span><div class="count"></div><div class="played"></div></div>
-    <div class="seat" id="seat1"><span class="name">左家</span><div class="count"></div><div class="played"></div></div>
-    <div class="seat" id="seat3"><span class="name">右家</span><div class="count"></div><div class="played"></div></div>
+    <div class="seat" id="seat1"><span class="name">右家</span><div class="count"></div><div class="played"></div></div>
+    <div class="seat" id="seat3"><span class="name">左家</span><div class="count"></div><div class="played"></div></div>
     <div class="seat" id="seat0"><div class="played"></div></div>
     <div class="cg-toast" id="toast"></div>
   </div>
@@ -142,6 +142,7 @@ const Sound = {
     if (this._voiceQueue && this._voiceQueue.length) {
       const url = this._voiceQueue.shift();
       const a = new Audio(url);
+      a.playbackRate = 1.3;    // 预录制的语音念得比较慢, 提速播放才跟得上出牌节奏(与升级一致)
       this._curVoice = a;
       const next = () => { if (this._curVoice === a) this._playNextVoice(); };
       a.onended = next;
@@ -257,7 +258,14 @@ function seqValue(rest,wc,g,nr){           // 连张: g=每点张数, nr=连续�
 }
 function tryFullHouse(sel,level){          // 三带二
   const rest=sel.filter(c=>!isWild(c,level)), wc=sel.length-rest.length;
-  if(rest.some(c=>c.joker)) return null;
+  const jk=rest.filter(c=>c.joker);
+  if(jk.length){                            // 带的对子可以是一对大王或一对小王(百搭不能当王)
+    if(jk.length!==2 || jk[0].joker!==jk[1].joker) return null;
+    const t=rest.filter(c=>!c.joker);
+    if(t.length+wc!==3 || t.some(c=>c.rank!==(t[0]||{}).rank)) return null;
+    const r=t.length ? t[0].rank : level;
+    return r===level ? 15 : r;
+  }
   const cnt={}; rest.forEach(c=>cnt[c.rank]=(cnt[c.rank]||0)+1);
   const cands=[...new Set([...Object.keys(cnt).map(Number),level])];
   let best=null;
@@ -379,6 +387,8 @@ function genMoves(hand,level){
     if(t.rank===d.rank || t.w+d.w>W) continue;
     push([...t.cards, ...d.cards.filter(c=>!isWild(c,level)), ...wilds.slice(t.w, t.w+d.w)]);
   }
+  for(const t of triples) for(const j of ['S','B'])               // 三张 + 一对王
+    if(jk[j].length>=2) push([...t.cards, ...jk[j].slice(0,2)]);
   if(W>=2) for(const t of triples)                                // 三张 + 一对百搭(当级牌对)
     if(t.w===0 && t.rank!==level) push([...t.cards, ...wilds.slice(0,2)]);
 
@@ -404,7 +414,7 @@ function genMoves(hand,level){
 function wildCount(cards,level){ return cards.reduce((n,c)=>n+(isWild(c,level)?1:0),0); }
 
 /* ============================ 游戏状态 ============================ */
-const NAMES=['你','左家','对家','右家'];
+const NAMES=['你','右家','对家','左家'];   // 出牌逆时针: 你 → 右家(下家) → 对家 → 左家(上家)
 let players=[], currentLevel=2, teamLevels=[2,2], aFails=[0,0];  // aFails: 各队"打A未过"次数(三打A)
 let currentPlayer=0, lastPlay=null, passed=new Set(), finishedOrder=[], gameOver=false;
 let selected=new Set();
@@ -488,11 +498,14 @@ function runTribute(){
   }
   tributeMsgs=[]; const info=[];
   Sound.speak("进贡", order[3]);
-  // 各自先挑出要贡的最大牌(百搭不贡), 再分配: 双下时贡牌大的给头游、小的给二游;
-  // 两张一样大时按默认 —— 四游贡头游、三游贡二游。
+  // 各自先挑出要贡的最大牌(百搭不贡), 再分配: 双下时贡牌大的给头游、小的给二游。
+  // 两张一样大时"贡左还右": 各自贡给自己的上家 —— 头游收的是他下家(头游+1)的贡牌。
   const picks=payers.map(p=>({payer:p,
     card:players[p].hand.filter(c=>!isWild(c,currentLevel)).sort((a,b)=>rvCard(b,currentLevel)-rvCard(a,currentLevel))[0]}));
-  if(dbl && rvCard(picks[1].card,currentLevel)>rvCard(picks[0].card,currentLevel)) picks.reverse();
+  if(dbl){
+    const v0=rvCard(picks[0].card,currentLevel), v1=rvCard(picks[1].card,currentLevel);
+    if(v1>v0 || (v1===v0 && picks[1].payer===(order[0]+1)%4)) picks.reverse();
+  }
   picks.forEach((x,i)=>{
     const r=receivers[i], card=x.card;
     players[x.payer].hand=players[x.payer].hand.filter(c=>c.id!==card.id);
@@ -500,9 +513,7 @@ function runTribute(){
     info.push({payer:x.payer,receiver:r,card});
     tributeMsgs.push(`${NAMES[x.payer]} 进贡 ${cardName(card)} 给 ${NAMES[r]}`);
   });
-  tributeLead = info.length===2
-    ? (rvCard(info[0].card,currentLevel)>=rvCard(info[1].card,currentLevel)?info[0]:info[1]).payer
-    : info[0].payer;                                         // 进贡最大者先出
+  tributeLead = info[0].payer;                               // 贡给头游的人先出(贡牌大者; 一样大时是头游的下家)
   pendingReturns=info.map(t=>({payer:t.payer,receiver:t.receiver}));
   retIndex=0; processReturns();
 }
@@ -522,7 +533,7 @@ function processReturns(){
 /* 还贡的合法牌: 一张不大于 10 的普通牌。手上一张都没有时(理论上极少)依次放宽,
    否则人类玩家会被卡在还贡界面上出不去 —— 以前只有 AI 的 autoReturn 有这个兜底。 */
 function returnCandidates(hand){
-  let cand=hand.filter(c=>!c.joker && !isWild(c,currentLevel) && c.rank<=10);
+  let cand=hand.filter(c=>!c.joker && c.rank<=10);         // 规则只限点数 ≤10, 红桃级牌(打 10 以下时)也可以还
   if(!cand.length) cand=hand.filter(c=>!c.joker && !isWild(c,currentLevel));
   if(!cand.length) cand=hand.filter(c=>!isWild(c,currentLevel));
   if(!cand.length) cand=hand.slice();
@@ -600,13 +611,29 @@ function applyPlay(idx,cards,desc){
   playedCardsG.push(...cards);
   log(NAMES[idx]+' 出 '+descText(desc));
   Sound.play('play', idx, {n:cards.length, bomb:desc.category==='bomb', big:desc.type==='fourjokers'||(desc.category==='bomb'&&desc.len>=6)});
+  Sound.speak(callOut(desc, p.hand.length), idx);
   if(p.hand.length===0){ p.finished=true; finishedOrder.push(p); log('🎉 '+NAMES[idx]+' 出完!'); }
 }
+/* 报牌语音: 用 voices/ 里预生成的短语。单张报点数("k"), 对子"对k", 三张"三个k",
+   其余报牌型("顺子""5炸""同花顺"…); 出完后只剩 1~2 张时接着报"剩一张/剩两张"。 */
+const VOICE_RANK=['二','三','四','五','六','七','八','九','十','j','q','k','a'];
+function voiceValue(v){ if(v===17) return '大王'; if(v===16) return '小王'; return VOICE_RANK[(v===15?currentLevel:v)-2]; }
+function callOut(desc, left){
+  const v=voiceValue(desc.value);
+  const main = desc.type==='single' ? v : desc.type==='pair' ? '对'+v : desc.type==='triple' ? '三个'+v
+    : desc.type==='bomb' ? desc.len+'炸'
+    : ({fullhouse:'三带二',straight:'顺子',tube:'三连对',plate:'钢板',straightflush:'同花顺',fourjokers:'四王炸'})[desc.type];
+  const out=[main];
+  if(left===1) out.push('剩一张'); else if(left===2) out.push('剩两张');
+  return out;
+}
+const PASS_CALLS=['不要','要不起','过','不出']; let passCallIdx=0;   // 轮换, 不用随机数(不影响模拟的随机序列)
 function applyPass(idx){
   passed.add(idx);
   players[idx].lastShown='pass';
   log(NAMES[idx]+' 不出');
   Sound.play('pass', idx);
+  Sound.speak(PASS_CALLS[(passCallIdx++)%PASS_CALLS.length], idx);
 }
 
 function bombCardIds(hand){                       // 属于炸弹的牌(不可拆)
@@ -657,9 +684,20 @@ function shapeUnits(c){
 function handUnits(cards,lvl){ const {c,w}=shapeCounts(cards,lvl); return Math.max(0, shapeUnits(c)-(w?1:0)); }
 function unitsAfter(cards,hand,lvl){ const ids=new Set(cards.map(c=>c.id)); return handUnits(hand.filter(c=>!ids.has(c.id)),lvl); }
 
-/* AI 出牌。只用公开信息: 自己的手牌、各家剩余张数(牌桌上看得见), 不看别人手牌。
-   用新旧 AI 各坐一队、同一副牌交换座位对打 600 局: 胜率约 62%, 平均每局多升约 0.4 级。 */
-function aiMove(idx){
+/* AI 可调参数。tools/tune_ai.js 会用对打自动调这些数, --apply 时只改写下面这一行(必须保持单行 JSON)。
+   参数只影响 AI 在"规则允许的出法"里选哪一手; 能出哪些牌由 genMoves/evaluateSelection/compareBeat 决定, 与参数无关。
+   block        队友的牌会被下家对手刚好一手接走时, 用同型最大的牌顶住 (1 开 / 0 关)
+   lWild lLen lVal lHigh   领牌打分 = 出完后剩几手 + lWild×用掉的百搭 − lLen×张数 + lVal×点数 + lHigh×(级牌及以上)
+   cleanSlack   压牌时"没拆坏结构"的宽容度: 压完手数 ≤ 原手数 − 1 + cleanSlack 就算干净
+   passAboveOpp 压牌只能拆坏结构、且对手都还剩 > 这么多张时, 宁可不出 (99 = 从不)
+   bombOppMin   对手剩 ≤ 这么多张时才肯动炸弹压
+   bombMateMax  队友剩 ≤ 这么多张时动炸弹抢牌权送牌
+   bombUnits    炸完后剩下的牌 ≤ 这么多手时也动炸弹 (−1 = 不用这条) */
+const AI_PARAMS_G = {"block":1,"lWild":0.1,"lLen":0.002,"lVal":0.01,"lHigh":0,"cleanSlack":0,"passAboveOpp":99,"bombOppMin":3,"bombMateMax":2,"bombUnits":1};
+
+/* AI 出牌。只用公开信息: 自己的手牌、各家剩余张数(牌桌上看得见), 不看别人手牌。 */
+function aiMove(idx, P){
+  P=P||AI_PARAMS_G;
   const hand=players[idx].hand, req=lastPlay?lastPlay.desc:null, lvl=currentLevel;
   const bombIds=bombCardIds(hand), cand=[];
   for(const m of genMoves(hand,lvl)){
@@ -667,7 +705,8 @@ function aiMove(idx){
     cand.push({cards:m,desc:d,bk:breakage(m,hand),wd:wildCount(m,lvl),
       breaksBomb:d.category!=='bomb'&&m.some(c=>bombIds.has(c.id))});
   }
-  const beats=cand.filter(c=>compareBeat(c.desc,req));
+  const jokerKicker=c=>c.desc.type==='fullhouse' && c.cards.some(x=>x.joker);
+  const beats=cand.filter(c=>compareBeat(c.desc,req) && (!jokerKicker(c) || c.cards.length===hand.length));
   const goOut=p=>p.filter(c=>c.cards.length===hand.length).sort((a,b)=>a.desc.value-b.desc.value)[0];
   const mate=players[(idx+2)%4];
   const opps=players.filter(q=>!q.finished&&team(q.idx)!==team(idx));
@@ -678,7 +717,7 @@ function aiMove(idx){
   if(req && lastPlay.player!==idx && team(lastPlay.player)===team(idx)){
     const out=goOut(beats); if(out) return out;
     // 下家对手剩的张数正好够一手压过队友后走人: 用同型最大的普通牌顶住
-    if(nxtIsOpp && req.category==='normal' && players[nxt].hand.length===req.len){
+    if(P.block && nxtIsOpp && req.category==='normal' && players[nxt].hand.length===req.len){
       const block=beats.filter(c=>c.desc.category==='normal'&&!c.breaksBomb)
         .sort((a,b)=>b.desc.value-a.desc.value||a.wd-b.wd)[0];
       if(block) return block;
@@ -693,8 +732,10 @@ function aiMove(idx){
     if(!pool.length) pool=beats;
     const out=goOut(pool); if(out) return out;
     // 出完后剩下的牌最好拆(手数最少); 同样好拆时省百搭、先出张数多的牌型, 再出小的
-    pool.forEach(c=>c.after=unitsAfter(c.cards,hand,lvl));
-    pool.sort((a,b)=>a.after-b.after || a.wd-b.wd || b.cards.length-a.cards.length || a.desc.value-b.desc.value);
+    // (默认权重下打分顺序与"手数 → 百搭 → 张数 → 点数"逐项比较完全一致)
+    const score=c=>c.after + P.lWild*c.wd - P.lLen*c.cards.length + P.lVal*c.desc.value + (c.desc.value>=15?P.lHigh:0);
+    pool.forEach(c=>{ c.after=unitsAfter(c.cards,hand,lvl); c.score=score(c); });
+    pool.sort((a,b)=>a.score-b.score);
     return pool[0];
   }
 
@@ -705,16 +746,18 @@ function aiMove(idx){
     const out=goOut(pool); if(out) return out;
     pool.sort((a,b)=>a.desc.value-b.desc.value || a.wd-b.wd || a.bk-b.bk || a.cards.length-b.cards.length);
     pool.forEach(c=>c.after=unitsAfter(c.cards,hand,lvl));
-    const clean=pool.filter(c=>c.after<=U0-1);              // 压完手数正好少一手 = 没拆坏结构
+    const clean=pool.filter(c=>c.after<=U0-1+P.cleanSlack);   // 压完手数正好少一手 = 没拆坏结构
     if(clean.length) return clean[0];
+    if(oppMin>P.passAboveOpp) return null;
     pool.sort((a,b)=>a.after-b.after || a.desc.value-b.desc.value);
     return pool[0];
   }
   // 只能动炸弹
   const bombs=beats.filter(c=>c.desc.category==='bomb').sort((a,b)=>a.desc.strength-b.desc.strength);
   if(bombs.length){
-    if(oppMin<=4 || hand.length<=bombs[0].cards.length) return bombs[0];
-    if(!mate.finished && mate.hand.length<=2) return bombs[0];   // 队友快走完时抢牌权送牌
+    if(oppMin<=P.bombOppMin || hand.length<=bombs[0].cards.length) return bombs[0];
+    if(!mate.finished && mate.hand.length<=P.bombMateMax) return bombs[0];   // 队友快走完时抢牌权送牌
+    if(P.bombUnits>=0 && unitsAfter(bombs[0].cards,hand,lvl)<=P.bombUnits) return bombs[0];
   }
   return null;
 }

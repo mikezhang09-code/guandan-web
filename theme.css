@@ -294,8 +294,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 [data-orient="landscape"] #hand .card { width: 44px; height: 64px; margin-left: -18px; }
 [data-orient="landscape"] #hand .card .r { font-size: 15px; } [data-orient="landscape"] #hand .card .s { font-size: 13px; }
 [data-orient="landscape"] .mini { width: 27px; height: 38px; }
-[data-orient="landscape"] .seat#seat1 { left: 4%; }
-[data-orient="landscape"] .seat#seat3 { right: 4%; }
+[data-orient="landscape"] .seat#seat1 { right: 4%; }
+[data-orient="landscape"] .seat#seat3 { left: 4%; }
 /* landscape is the tightest case for vertical space (a real phone's short axis, further eaten
    into by the browser's own toolbar) -- shrink every fixed-size chrome band so .cg-table (the
    only flexible one) is less likely to ever need to shrink to 0, which is what pushed the
