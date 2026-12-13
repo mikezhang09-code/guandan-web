@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-/* 掼蛋 AI 自动调参: 用对打找出更强的 AI_PARAMS_G(guandan.html 里的单行参数)。
+/* AI 自动调参: 用对打找出更强的 AI 参数(掼蛋 guandan.html 的 AI_PARAMS_G / 升级 shengji.html 的 AI_PARAMS_S, 都是单行 JSON)。
 
    用法:
-     node tools/tune_ai.js [--rounds 4] [--screen 120] [--confirm 400] [--holdout 600] [--seed N] [--apply]
+     node tools/tune_ai.js [guandan|shengji] [--rounds 4] [--screen 120] [--confirm 400] [--holdout 600] [--seed N] [--apply]
        --rounds   爬山轮数: 每轮在当前最好的参数附近试一批改动
        --screen   初筛: 每个候选对打几副牌(每副牌换座位打两次)
        --confirm  复核: 初筛前几名再用另一批牌对打
@@ -23,8 +23,8 @@
 const fs = require('fs');
 const path = require('path');
 
-// 每个参数可取的值(按顺序, 爬山时每次挪一格)
-const SPACE = {
+// 每个参数可取的值(按顺序, 爬山时每次挪一格)。不在 SPACE 里的参数保持默认值不调。
+const SPACE_G = {
     block: [0, 1],
     lWild: [0, 0.05, 0.1, 0.3, 0.6],
     lLen: [0, 0.002, 0.05, 0.15, 0.3],
@@ -36,11 +36,18 @@ const SPACE = {
     bombMateMax: [0, 1, 2, 3, 4],
     bombUnits: [-1, 1, 2, 3]
 };
-const PARAM_LINE = /^const AI_PARAMS_G = (\{.*\});$/m;
+const SPACE_S = {
+    throwBase: [25, 40, 55, 75], zeroDec: [10, 28, 45], zeroDef: [5, 20, 35], safePtsDef: [0, 2, 4, 7],
+    unsafePtsDec: [1, 3, 6], unsafePtsDef: [1, 4, 8], tractor: [40, 70, 100], pair: [20, 40, 60], perCard: [0, 12, 24],
+    pullAt: [6, 7, 8, 9, 10, 11], pullBonus: [0, 32, 60], defTrump: [-40, -18, 0], shortSuit: [0, 15, 30, 50],
+    breakPair: [-80, -45, -20], mateVoid: [0, 30, 60], oppVoid: [0, 24, 50], endgame: [0, 25, 50],
+    forcePts: [1, 10, 15, 20], ruffPts: [1, 10, 15],   // 分牌都是 5 的倍数, 1 和 5 等价 buryP10: [150, 260, 400], buryPair: [300, 520, 800],
+    buryVoid1: [150, 360, 600], buryVoid2: [80, 190, 350]
+};
 
 function gameScript(html) {
     const blocks = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).filter(b => b.includes('function newGame'));
-    if (blocks.length !== 1) throw new Error('找不到掼蛋的内联游戏脚本');
+    if (blocks.length !== 1) throw new Error('找不到内联游戏脚本');
     return blocks[0];
 }
 
@@ -97,6 +104,60 @@ const DEAL = String.raw`
   return {win:wt===NEWTEAM, swing:wt===NEWTEAM?gain:-gain, errors, info};
 `;
 
+// 升级一局: 庄家埋底、出牌都按座位换参数; 全程检查合法性; 结果换算成"新参数一方净升几级"
+const DEAL_S = String.raw`
+  takeTurn=()=>{}; startPlay=()=>{}; renderAll=()=>{}; renderStatus=()=>{}; log=()=>{};
+  if(typeof Sound!=='undefined'){ Sound.speak=()=>{}; Sound.play=()=>{}; }
+  uid=0; teamLevels=[2,2]; level=2+Math.floor(Math.random()*13);
+  declarerSeat=Math.floor(Math.random()*4); declarerTeam=team(declarerSeat);
+  trumpSuit=Math.random()<0.15?'NT':SUITS[Math.floor(Math.random()*4)]; buildSeq(); gameOver=false;
+  dealPile=shuffle(makeDeck()); players=[0,1,2,3].map(i=>({idx:i,hand:[],lastShown:null}));
+  for(let i=0;i<100;i++) players[i%4].hand.push(dealPile[i]); players.forEach(p=>sortHand(p.hand));
+  kitty=dealPile.slice(100); players[declarerSeat].hand.push(...kitty); sortHand(players[declarerSeat].hand);
+  teamPoints=[0,0]; throwPenalty=[0,0]; playedCards=[]; voidGroups=[0,1,2,3].map(()=>new Set()); phase='play'; trick=[]; lastTrickInfo=null;
+  const use=seat=>{ aiParamsS = team(seat)===NEWTEAM ? PN : PO; };
+  let errors=0, info='';
+  use(declarerSeat); kitty=buryPicks(declarerSeat);
+  if(kitty.length!==8 || new Set(kitty.map(c=>c.id)).size!==8){ errors++; info='埋底不是 8 张'; }
+  { const ids=new Set(kitty.map(c=>c.id)); const d=players[declarerSeat]; d.hand=d.hand.filter(c=>!ids.has(c.id)); sortHand(d.hand); }
+  let lead=declarerSeat, tricks=0, won=[0,0]; const seen=new Set();
+  while(tricks<120 && players.some(p=>p.hand.length)){
+    trick=[]; trickOrder=[lead,(lead+1)%4,(lead+2)%4,(lead+3)%4];
+    for(let pos=0;pos<4;pos++){
+      turnPos=pos; const seat=trickOrder[pos]; use(seat);
+      const handIds=new Set(players[seat].hand.map(c=>c.id));
+      let cards = pos===0 ? aiLead(seat) : aiFollow(seat);
+      if(!cards||!cards.length){ errors++; info=info||'没有出牌'; break; }
+      if(cards.some(c=>!handIds.has(c.id))){ errors++; info=info||'出了不在手里的牌'; }
+      if(pos===0){
+        if(!detectCombo(cards)){ const tw=validateThrow(cards);
+          if(!tw.ok){ errors++; info=info||'非法领牌'; }
+          else { const f=throwBeatable(cards,tw.group,seat); if(f){ throwFailed(seat,cards,f); cards=f; } } }
+      } else if(!validateFollow(cards,players[seat].hand,trick[0].combo).ok){ errors++; info=info||'非法跟牌'; }
+      cards.forEach(c=>{ if(seen.has(c.id)){ errors++; info=info||'同一张牌出了两次'; } seen.add(c.id); });
+      commit(seat,cards);
+    }
+    const w=trickWinner(); let p=0; trick.forEach(t=>t.cards.forEach(c=>p+=pts(c))); won[team(w)]+=p;
+    lastTrickInfo={winner:w,size:trick[0].cards.length,combo:trick[0].combo}; lead=w; tricks++;
+  }
+  if(players.some(p=>p.hand.length)){ errors++; info=info||'牌没有出完'; }
+  if(seen.size!==100){ errors++; info=info||'牌张不守恒'; }
+  aiParamsS=AI_PARAMS_S;
+  const def=1-declarerTeam; let d=won[def];
+  const kp=kitty.reduce((s,c)=>s+pts(c),0);
+  if(lastTrickInfo && team(lastTrickInfo.winner)===def && kp>0){ const c=lastTrickInfo.combo;
+    const pr=!c?0:c.type==='tractor'?c.size/2:c.type==='pair'?1:c.type==='throw'?(c.pairs||0):0; d+=kp*Math.pow(2,pr+1); }
+  d=Math.max(0,d-throwPenalty[def])+throwPenalty[declarerTeam];
+  let swing;
+  if(d<80){ const g=d===0?3:d<40?2:1; swing=(declarerTeam===NEWTEAM?1:-1)*g; }
+  else { const g=Math.floor((d-80)/40)+1; swing=(def===NEWTEAM?1:-1)*g; }
+  return {win:swing>0, swing, errors, info};
+`;
+const GAMES = {
+    guandan: {file: 'guandan.html', space: SPACE_G, line: /^const AI_PARAMS_G = (\{.*\});$/m, name: 'AI_PARAMS_G', deal: DEAL},
+    shengji: {file: 'shengji.html', space: SPACE_S, line: /^const AI_PARAMS_S = (\{.*\});$/m, name: 'AI_PARAMS_S', deal: DEAL_S}
+};
+
 const SEARCH = String.raw`
 const BASE=__BASE__, SPACE=__SPACE__, OPT=__OPT__;
 const keyOf=P=>JSON.stringify(P);
@@ -150,7 +211,7 @@ console.log('RESULT '+JSON.stringify({best, holdout:hold, accept, rejected}));
 `;
 
 function parseArgs(argv) {
-    const o = {rounds: 4, screen: 120, confirm: 400, holdout: 600, seed: 0x2545f491, apply: false, emit: null, file: null, start: null, offset: 0, skipHoldout: false};
+    const o = {game: 'guandan', rounds: 4, screen: 120, confirm: 400, holdout: 600, seed: 0x2545f491, apply: false, emit: null, file: null, start: null, offset: 0, skipHoldout: false};
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i], v = () => argv[++i];
         if (['--rounds', '--screen', '--confirm', '--holdout', '--seed'].includes(a)) o[a.slice(2)] = Number(v()) >>> 0;
@@ -160,26 +221,29 @@ function parseArgs(argv) {
         else if (a === '--no-holdout') o.skipHoldout = true;
         else if (a === '--emit') o.emit = v();
         else if (a === '--file') o.file = v();
+        else if (a === 'guandan' || a === 'shengji') o.game = a;
         else throw new Error(`不认识的参数: ${a}`);
     }
     return o;
 }
 
 function buildBundle(html, opt) {
-    const m = PARAM_LINE.exec(gameScript(html));
-    if (!m) throw new Error('guandan.html 里找不到单行的 "const AI_PARAMS_G = {...};"');
+    const G = GAMES[opt.game || 'guandan'], SPACE = G.space;
+    const m = G.line.exec(gameScript(html));
+    if (!m) throw new Error(`${G.file} 里找不到单行的 "const ${G.name} = {...};"`);
     const base = JSON.parse(m[1]);
     for (const k of Object.keys(SPACE)) if (!SPACE[k].includes(base[k])) throw new Error(`默认参数 ${k}=${base[k]} 不在搜索范围 SPACE 里`);
     const seeded = 'let __st=seed>>>0||1; const Math={}; for(const k of Object.getOwnPropertyNames(globalThis.Math)) Math[k]=globalThis.Math[k]; Math.random=()=>{__st=(__st*1664525+1013904223)>>>0; return __st/0x100000000;};';
-    return `function __deal(seed,NEWTEAM,PN,PO){ ${seeded}\n${STUBS}\n${gameScript(html)}\n${DEAL}\n}\n` +
+    return `function __deal(seed,NEWTEAM,PN,PO){ ${seeded}\n${STUBS}\n${gameScript(html)}\n${G.deal}\n}\n` +
         SEARCH.replace('__BASE__', JSON.stringify(base)).replace('__SPACE__', JSON.stringify(SPACE))
-            .replace('__OPT__', JSON.stringify({rounds: opt.rounds, screen: opt.screen, confirm: opt.confirm, holdout: opt.holdout, seed: opt.seed, start: opt.start, offset: opt.offset, skipHoldout: opt.skipHoldout}));
+            .replace('__OPT__', JSON.stringify({game: opt.game, rounds: opt.rounds, screen: opt.screen, confirm: opt.confirm, holdout: opt.holdout, seed: opt.seed, start: opt.start, offset: opt.offset, skipHoldout: opt.skipHoldout}));
 }
 
 function main(argv) {
     const o = parseArgs(argv);
     const root = typeof __dirname !== 'undefined' ? path.resolve(__dirname, '..') : '.';
-    const file = o.file || path.join(root, 'guandan.html');
+    const G = GAMES[o.game];
+    const file = o.file || path.join(root, G.file);
     const html = fs.readFileSync(file, 'utf8');
     const bundle = buildBundle(html, o);
     if (o.emit) { fs.writeFileSync(o.emit, bundle); console.log(`已写出 ${o.emit}`); return; }
@@ -190,21 +254,21 @@ function main(argv) {
     if (!result) throw new Error('调参没有产出结果');
     if (result.rejected.length) console.log(`作废的参数组（出现违规出牌）: ${result.rejected.length} 组`);
     if (result.partial) { console.log('（未终验）当前最好: ' + JSON.stringify(result.best)); return; }
-    if (!o.apply) { console.log(result.accept ? '加 --apply 可写回 guandan.html' : '不写回。'); return; }
+    if (!o.apply) { console.log(result.accept ? `加 --apply 可写回 ${G.file}` : '不写回。'); return; }
     if (!result.accept) { console.log('终验没有通过，不写回。'); return; }
-    const line = `const AI_PARAMS_G = ${JSON.stringify(result.best)};`;
-    const updated = html.replace(PARAM_LINE, line);
-    if (updated.replace(PARAM_LINE, '') !== html.replace(PARAM_LINE, '')) throw new Error('写回时文件其他部分有变化，已中止');
+    const line = `const ${G.name} = ${JSON.stringify(result.best)};`;
+    const updated = html.replace(G.line, line);
+    if (updated.replace(G.line, '') !== html.replace(G.line, '')) throw new Error('写回时文件其他部分有变化，已中止');
     fs.writeFileSync(file, updated);
     const cp = require('child_process');
     for (const t of ['test_rules.js', 'check_simulations.js']) {
         const r = cp.spawnSync(process.execPath, [path.join(root, 'tools', t)], {cwd: root, encoding: 'utf8'});
-        if (r.status !== 0) { fs.writeFileSync(file, html); throw new Error(`${t} 没通过，已还原 guandan.html:\n${r.stdout}${r.stderr}`); }
+        if (r.status !== 0) { fs.writeFileSync(file, html); throw new Error(`${t} 没通过，已还原 ${G.file}:\n${r.stdout}${r.stderr}`); }
     }
-    console.log(`已写回 guandan.html: ${line}\n规则用例与模拟门禁都通过。`);
+    console.log(`已写回 ${G.file}: ${line}\n规则用例与模拟门禁都通过。`);
 }
 
 if (typeof module !== 'undefined' && require.main === module) {
     try { main(process.argv.slice(2)); } catch (e) { console.error(`tune_ai: ${e.message}`); process.exitCode = 2; }
 }
-module.exports = {SPACE, buildBundle};
+module.exports = {GAMES, buildBundle};

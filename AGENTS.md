@@ -27,7 +27,7 @@ Tests need Node 20+ (and git for the simulators):
 node tools/test_rules.js            # rule unit cases
 node tools/check_simulations.js 30  # same gate CI runs
 node tools/compare_ai.js            # new AI vs HEAD's AI (strength, not legality)
-node tools/tune_ai.js               # auto-tune Guandan AI_PARAMS_G (add --apply to write back)
+node tools/tune_ai.js [shengji]     # auto-tune AI_PARAMS_G / AI_PARAMS_S (add --apply to write back)
 ```
 
 ## Coding Style & Naming Conventions

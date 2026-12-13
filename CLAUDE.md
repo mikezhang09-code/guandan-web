@@ -32,6 +32,11 @@ node tools/simulate_shengji.js 300
   them `*Old`, and keeps rule functions (its `RULES` list) on the new version. Add new pure rule helpers
   to `RULES`. Self-vs-self gives exactly 50% / 0. Several "obviously good" heuristics measured negative
   this way, so don't ship AI tweaks on intuition alone.
+- Shengji's knobs are `const AI_PARAMS_S = {...};` (read via `aiParamsS`, which callers/tuner swap per seat);
+  `node tools/tune_ai.js shengji` tunes them. Weight tuning alone found nothing beyond noise. What helped: trump
+  pulling (`pullStrong`/`pullMin`/`pullRatio`/`pullStop` in `leadCandidateScore`) plus per-opponent card memory
+  (`mem`: `oppMayBeat` uses `voidGroups`, which now also records trump voids) — ~+0.07 levels/deal over 3000 games.
+  With `pullStrong=pullStop=mem=0` behaviour is identical to the previous AI.
 - Guandan's AI knobs live on one line, `const AI_PARAMS_G = {...};` (single-line JSON, documented just above it);
   `aiMove(idx, P)` reads them. `node tools/tune_ai.js [--apply]` hill-climbs over its `SPACE` against the current
   defaults (screen → confirm on other deals → holdout on unseen deals; accepts only if the holdout 95% interval is
