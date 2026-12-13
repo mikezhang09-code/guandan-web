@@ -15,6 +15,10 @@
   #seat1 { top: 38%; right: 4%; transform: translateY(-50%); }      /* right: 下家(你之后出牌) */
   #seat3 { top: 38%; left: 4%; transform: translateY(-50%); }       /* left: 上家(你之前出牌) */
   #seat0 { bottom: 2%; left: 50%; transform: translateX(-50%); display:none; }
+  /* 右上角: 本局打的是哪一方的级 —— 那一方高亮并标"本局" */
+  .cg-stat { padding: 1px 6px; border-radius: 7px; border: 1px solid transparent; }
+  .cg-stat.cg-stat-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .cg-stat.cg-stat-on .cg-stat-lbl { color: var(--accent); font-weight: 700; }
 </style>
 </head>
 <body>
@@ -28,8 +32,8 @@
     <button class="cg-icon-btn" id="stats-btn" type="button" aria-label="战绩" title="战绩">📊</button>
     <h1 class="cg-title">掼蛋</h1>
     <div class="cg-stats">
-      <div class="cg-stat"><span class="cg-stat-lbl">你方</span><span class="cg-stat-val" id="lvlYou">2</span></div>
-      <div class="cg-stat"><span class="cg-stat-lbl">对方</span><span class="cg-stat-val" id="lvlOpp">2</span></div>
+      <div class="cg-stat" id="statYou"><span class="cg-stat-lbl" id="lblYou">你方</span><span class="cg-stat-val" id="lvlYou">2</span></div>
+      <div class="cg-stat" id="statOpp"><span class="cg-stat-lbl" id="lblOpp">对方</span><span class="cg-stat-val" id="lvlOpp">2</span></div>
     </div>
   </header>
   <div class="cg-info" id="infoLine"></div>
@@ -444,6 +448,9 @@ function loadMatch(){
     return true;
   }catch(e){ return false; }
 }
+// 本局打的是哪一队的级: 级牌跟随上一局头游方; 首局(没有上一局)两队都从 2 打起, 返回 null
+function levelOwnerG(){ return prevOrder && prevOrder.length ? team(prevOrder[0]) : null; }
+function levelOwnerText(){ const o=levelOwnerG(); return o===null ? '首局' : (o===0?'你方':'对方')+'的级'; }
 function clearMatch(){ try{ localStorage.removeItem(MATCH_KEY); }catch(e){} }
 function levelLadderHtml(){
   const names=[]; for(let v=2;v<=14;v++) names.push(valueName(v));
@@ -481,7 +488,7 @@ function startDeal(){
   lastPlay=null; passed.clear(); finishedOrder=[]; selected.clear(); playedCardsG=[];
   returnMode=null; pendingReturns=[]; retIndex=0; tributeMsgs=[];
   GLOG={game:'guandan', startedAt:new Date().toISOString(), level:currentLevel, prevOrder, dealt:players.map(p=>p.hand.map(cc)), moves:[]};
-  log('新一局开始，级牌 '+valueName(currentLevel));
+  log('新一局开始，打 '+valueName(currentLevel)+'（'+levelOwnerText()+'）');
   if(!prevOrder){
     currentPlayer=Math.floor(Math.random()*4); glogStartPlay(currentPlayer); log('首局由 '+NAMES[currentPlayer]+' 先出'); renderAll();
     if(!showQuickStart()) step();
@@ -963,13 +970,20 @@ function renderAll(){
   renderHand();
   document.getElementById('lvlYou').textContent = valueName(teamLevels[0]) + (teamLevels[0]===14&&aFails[0]?'('+(aFails[0]+1)+')':'');
   document.getElementById('lvlOpp').textContent = valueName(teamLevels[1]) + (teamLevels[1]===14&&aFails[1]?'('+(aFails[1]+1)+')':'');
+  { const o=levelOwnerG();
+    [['statYou','lblYou','你方',0],['statOpp','lblOpp','对方',1]].forEach(([sid,lid,nm,t])=>{
+      const st=document.getElementById(sid), lb=document.getElementById(lid);
+      if(st && st.classList) st.classList.toggle('cg-stat-on', o===t);
+      if(lb) lb.textContent = o===t ? nm+'·本局' : nm;
+      if(st && st.setAttribute) st.setAttribute('title', o===t ? '本局打'+nm+'的级' : nm+'的级别');
+    }); }
   if(returnMode){
     document.getElementById('infoLine').textContent =
-      `级牌 ${valueName(currentLevel)} · 还贡给 ${NAMES[returnMode.payer]}：选一张不大于 10 的牌`;
+      `打 ${valueName(currentLevel)}（${levelOwnerText()}） · 还贡给 ${NAMES[returnMode.payer]}：选一张不大于 10 的牌`;
   } else {
     const turn = gameOver ? '' : (currentPlayer===0 ? ' · 轮到你出牌' : ' · 轮到'+NAMES[currentPlayer]);
     document.getElementById('infoLine').textContent =
-      `级牌 ${valueName(currentLevel)}` + (lastPlay ? (' · 需压：'+descText(lastPlay.desc)) : ' · 自由出牌') + turn;
+      `打 ${valueName(currentLevel)}（${levelOwnerText()}）` + (lastPlay ? (' · 需压：'+descText(lastPlay.desc)) : ' · 自由出牌') + turn;
   }
   document.getElementById('center-hint').style.display = lastPlay ? 'none' : (gameOver ? 'none' : 'block');
   renderGuidance(); renderTrackerG();

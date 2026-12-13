@@ -162,6 +162,13 @@ const GUANDAN_TESTS = `
     check('掼蛋: 对局记录记下出牌和不出', GLOG.moves.length===2 && GLOG.moves[0].play[0]==='S3' && GLOG.moves[1].pass===true, JSON.stringify(GLOG.moves));
     GLOG=null;
   }
+  // 本局打的是哪一方的级: 跟随上一局头游方
+  {
+    prevOrder=null; check('掼蛋: 首局不属于哪一方', levelOwnerG()===null && levelOwnerText()==='首局');
+    prevOrder=[1,3,0,2]; check('掼蛋: 上局右家头游 → 本局打对方的级', levelOwnerG()===1 && levelOwnerText()==='对方的级');
+    prevOrder=[2,1,0,3]; check('掼蛋: 上局对家头游 → 本局打你方的级', levelOwnerG()===0 && levelOwnerText()==='你方的级');
+    prevOrder=null;
+  }
   check('掼蛋: 出牌逆时针, 你的下家坐在右手边', NAMES[1]==='右家' && NAMES[3]==='左家', NAMES.join(','));
   this.__results=__results;
 `;
