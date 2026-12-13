@@ -31,6 +31,8 @@
     <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
     <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
     <button class="cg-icon-btn" id="sound-toggle" type="button" aria-label="切换声音"></button>
+    <button class="cg-icon-btn" id="report-btn" type="button" aria-label="这手 AI 出得不对：导出当前局面" title="这手不对？导出当前局面">⚑</button>
+    <button class="cg-icon-btn" id="stats-btn" type="button" aria-label="战绩" title="战绩">📊</button>
     <h1 class="cg-title">升级 · 拖拉机</h1>
     <div class="cg-stats">
       <div class="cg-stat"><span class="cg-stat-lbl">主牌</span><span class="cg-stat-val" id="chipTrump">—</span></div>
@@ -72,6 +74,7 @@
   </div></div>
 </div>
 
+<script src="gamelog.js"></script>
 <script src="sfx.js"></script>
 <script src="voices.js"></script>
 <script>
@@ -212,6 +215,8 @@ let level=2, trumpSuit='NT', SEQ=[], SEQIDX={};
 let players=[], kitty=[], gameOver=false;
 let phase='', trick=[], trickOrder=[], turnPos=0, leadSeat=0, lastTrickInfo=null;
 let playedCards=[];
+let SLOG=null;                 // 本局记录(只在内存里, 给「这手不对」导出用)
+const cc=c=>c.joker?'J'+c.joker:c.suit+c.rank;
 let voidGroups=[];
 let throwPenalty=[0,0];        // 本局各队甩牌失败被罚的分
 let teamPoints=[0,0];           // 各队本局收到的分(只闲家分用于结算)
@@ -650,6 +655,8 @@ function startDeal(){
   level=teamLevels[declarerTeam]; buildSeq();
   trumpSuit=null; declaration=null; declareSig='';
   dealPile=shuffle(makeDeck());
+  SLOG={game:'shengji', startedAt:new Date().toISOString(), level, teamLevels:teamLevels.slice(), declarerSeat, declarerTeam, firstDeal,
+        deck:dealPile.map(cc), declarations:[], moves:[], tricks:[]};   // 按 deck 顺序轮流发, 最后 8 张是底牌
   players=[0,1,2,3].map(i=>({idx:i,hand:[],lastShown:null}));
   kitty=[]; teamPoints=[0,0]; throwPenalty=[0,0]; selected.clear(); trick=[]; lastTrickInfo=null; playedCards=[];
   voidGroups=[0,1,2,3].map(()=>new Set());
@@ -703,6 +710,7 @@ function canDeclare(seat, suit, strength){
   return true;
 }
 function setDeclaration(seat, suit, strength){
+  if(SLOG) SLOG.declarations.push({seat, suit, strength, dealt:dealIdx});
   const isCounter = !!declaration;
   declaration={seat, suit, strength};
   trumpSuit=suit;
@@ -828,6 +836,7 @@ function finishDeclare(){
   level=teamLevels[declarerTeam]; buildSeq();
   players.forEach(p=>sortHand(p.hand));
   log(`主牌：${trumpSuit==='NT'?'无主':SUIT_NAME[trumpSuit]}　庄家：${NAMES[declarerSeat]}`);
+  if(SLOG){ SLOG.trump=trumpSuit; SLOG.declarerSeat=declarerSeat; SLOG.declarerTeam=declarerTeam; }
   // 庄家拿底牌
   const d=players[declarerSeat]; d.hand.push(...kitty); kitty=[]; sortHand(d.hand);
   phase='bury'; renderAll(); beginBury();
@@ -857,6 +866,7 @@ function beginBury(){
 function confirmBury(){
   if(selected.size!==8){ flash('请正好选择 8 张'); return; }
   const d=players[0]; kitty=d.hand.filter(c=>selected.has(c.id));
+  if(SLOG) SLOG.buried=kitty.map(cc);
   d.hand=d.hand.filter(c=>!selected.has(c.id)); selected.clear(); sortHand(d.hand);
   Sound.speak("埋底", 0);
   startPlay();
@@ -905,6 +915,7 @@ function buryPicks(seat){
 function aiBury(){
   const d=players[declarerSeat];
   kitty=buryPicks(declarerSeat);
+  if(SLOG) SLOG.buried=kitty.map(cc);
   const ids = new Set(kitty.map(c=>c.id));
   d.hand = d.hand.filter(c=>!ids.has(c.id));
   sortHand(d.hand);
@@ -940,6 +951,7 @@ function updateControls(){ const my=phase==='play'&&trickOrder[turnPos]===0&&!ga
   if(bh) bh.disabled=!my;
 }
 function commit(seat,cards){
+  if(SLOG){ SLOG.moves.push(seat===0?{seat, pos:turnPos, cards:cards.map(cc), ai:SLOG._sug}:{seat, pos:turnPos, cards:cards.map(cc)}); SLOG._sug=undefined; }
   const p=players[seat]; const ids=new Set(cards.map(c=>c.id));
   if(turnPos>0 && trick[0] && trick[0].combo){   // 副牌和主牌都记: 跟不够就是这门(或主牌)打光了
     // 规则强制"有这门就得跟", 所以跟出的本门牌数少于本墩张数 => 他这门已经打光了。
@@ -988,6 +1000,7 @@ function resolveTrick(){
   const w=trickWinner(); const wt=team(w);
   let p=0; trick.forEach(t=>t.cards.forEach(c=>p+=pts(c)));
   teamPoints[wt]+=p;
+  if(SLOG) SLOG.tricks.push({winner:w, points:p});
   document.getElementById('play'+w).classList.add('win');
   lastTrickInfo={winner:w, size:trick[0].cards.length, combo:trick[0].combo};
   log(`${NAMES[w]} 赢墩` + (p?`，得 ${p} 分`:''));
@@ -1278,6 +1291,7 @@ function cycleThrowPenalty(){
 function throwFailed(seat, sel, forced){
   const back=sel.length-forced.length, pen=back*throwPenaltyPerCard;
   throwPenalty[team(seat)]+=pen;
+  if(SLOG) SLOG.moves.push({seat, throwFailed:sel.map(cc), forced:forced.map(cc), penalty:pen});
   log(`${NAMES[seat]} 甩牌失败，收回 ${back} 张`+(pen?`，罚 ${pen} 分`:''));
   return pen;
 }
@@ -1427,6 +1441,7 @@ function safeTractor(pool, seat){
 function onPlay(){ if(!(phase==='play'&&trickOrder[turnPos]===0)) return;
   const sel=players[0].hand.filter(c=>selected.has(c.id));
   if(!sel.length){ flash('请选择要出的牌'); return; }
+  sjSuggest();
   if(turnPos===0){
     const c=detectCombo(sel);
     if(!c){                                       // 不是单张/对子/连对 → 尝试甩牌
@@ -1506,9 +1521,58 @@ function endDeal(){
     title=`闲家(${upTxt})达 ${d} 分，升 ${gain} 级并上台坐庄`;
     Sound.play(playerWin ? 'win' : 'lose');
   }
+  if(SLOG) SLOG.result={defPoints:d, who, gain};
+  recordStatsS(def, d, who, gain, win);
   body+=levelLadderHtmlSj();
   if(gameOver) clearMatchSj(); else saveMatchSj();
   showOverlay(title, body, ()=>{ if(gameOver) newGame(true); else startDeal(); }, gameOver?'再来一局':'下一局');
+}
+
+
+/* ===== 反馈与战绩 ===== */
+const STATS_KEY_S='shengji_stats_v1';
+const STATS_DEF_S={deals:0, dealerDeals:0, dealerHeld:0, defDeals:0, defUp:0, defPts:0, levelsUp:0, oppLevelsUp:0, matchesWon:0, matchesLost:0};
+function sjSuggest(){
+  if(!SLOG) return;
+  try{ const m = turnPos===0 ? aiLead(0) : aiFollow(0); SLOG._sug = m ? m.map(cc) : null; }catch(e){ SLOG._sug=null; }
+}
+function recordStatsS(def, d, who, gain, win){
+  if(!window.GameLog) return;
+  const st=GameLog.loadStats(STATS_KEY_S, STATS_DEF_S);
+  st.deals++;
+  if(def===0){ st.defDeals++; st.defPts+=d; if(d>=80) st.defUp++; } else { st.dealerDeals++; if(d<80) st.dealerHeld++; }
+  if(who===0) st.levelsUp+=gain; else st.oppLevelsUp+=gain;
+  if(win){ if(declarerTeam===0) st.matchesWon++; else st.matchesLost++; }
+  GameLog.saveStats(STATS_KEY_S, st);
+}
+function overlayOpen(){ const o=document.getElementById('overlay'); return o && o.style.display==='flex'; }
+function showStatsS(){
+  if(!window.GameLog) return;
+  if(overlayOpen()){ toast('请先关闭当前窗口','info',1600); return; }
+  const st=GameLog.loadStats(STATS_KEY_S, STATS_DEF_S);
+  const body=GameLog.table([
+    ['已打局数', st.deals], ['你方坐庄守住', st.dealerHeld+' / '+st.dealerDeals+'（'+GameLog.pct(st.dealerHeld,st.dealerDeals)+'）'],
+    ['你方当闲家上台', st.defUp+' / '+st.defDeals+'（'+GameLog.pct(st.defUp,st.defDeals)+'）'],
+    ['当闲家平均得分', st.defDeals?Math.round(st.defPts/st.defDeals)+' 分':'—'],
+    ['你方共升级', st.levelsUp+' 级'], ['对方共升级', st.oppLevelsUp+' 级'], ['整场胜 / 负', st.matchesWon+' / '+st.matchesLost]])+
+    `<div style="opacity:.6;font-size:12px">从 ${st.since||'—'} 开始统计，只保存在这台设备上</div>`+
+    '<button id="statsReset" class="ghost" style="margin-top:8px">清空战绩</button>';
+  showOverlay('📊 战绩', body, ()=>{}, '关闭');
+  const rb=document.getElementById('statsReset');
+  if(rb) rb.onclick=()=>{ GameLog.clearStats(STATS_KEY_S); document.getElementById('overlay').style.display='none'; toast('战绩已清空','info',1600); };
+}
+function reportS(){
+  if(!window.GameLog || !SLOG){ toast('牌局还没开始','info',1600); return; }
+  const note=window.prompt('这手哪里不对？简单写一句（可以留空）','');
+  if(note===null) return;
+  let aiNow=null;
+  if(phase==='play' && trickOrder[turnPos]===0 && !gameOver){ try{ const m=turnPos===0?aiLead(0):aiFollow(0); aiNow=m?m.map(cc):null; }catch(e){} }
+  const {_sug, ...logData}=SLOG;
+  const name=GameLog.download('shengji-report', {game:'shengji', format:1, reportedAt:new Date().toISOString(), note,
+    teamLevels:teamLevels.slice(), level, trumpSuit, declarerSeat, declarerTeam, throwPenaltyPerCard, log:logData,
+    now:{phase, trick:trick.map(t=>({seat:t.seat, cards:t.cards.map(cc)})), turnPos, trickOrder:trickOrder.slice(),
+         teamPoints:teamPoints.slice(), hands:players.map(p=>p.hand.map(cc)), kitty:kitty.map(cc), aiWouldPlay:aiNow}});
+  toast('已导出 '+name+'，把这个文件发给开发者就行','info',3600);
 }
 
 /* ===== 通用 UI ===== */
@@ -1540,6 +1604,8 @@ function showOverlay(title,body,cb,btn){ document.getElementById('ovTitle').text
   setTimeout(()=>b.focus(),0); }
 
 document.getElementById('sound-toggle').onclick=()=>Sound.toggleMute();
+document.getElementById('report-btn').onclick=reportS;
+document.getElementById('stats-btn').onclick=showStatsS;
 Sound.updateToggleButton();
 function syncThemeIcon(){ const b=document.getElementById('theme-toggle'); b.textContent = Theme.get()==='A' ? '毡' : '墨'; b.title=Theme.get()==='A'?'毡影':'墨玉'; }
 document.getElementById('theme-toggle').onclick=()=>{ Theme.toggle(); syncThemeIcon(); };
