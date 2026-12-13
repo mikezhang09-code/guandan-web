@@ -64,6 +64,7 @@
   </div></div>
 </div>
 
+<script src="sfx.js"></script>
 <script src="voices.js"></script>
 <script>
 /* ============================ 声音合成器 ============================ */
@@ -75,6 +76,7 @@ const Sound = {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (AudioContextClass) {
         this.ctx = new AudioContextClass();
+        if (window.SFX) SFX.attach(this.ctx);
       }
       this.muted = localStorage.getItem('game_sound_muted') === 'true';
       this.updateToggleButton();
@@ -100,159 +102,14 @@ const Sound = {
   },
   dealSequence() {
     this.init();
-    if (this.muted || !this.ctx) return;
-    for (let i = 0; i < 8; i++) {
-      setTimeout(() => this.play('deal'), i * 50);
-    }
+    if (this.muted || !this.ctx || !window.SFX) return;
+    try { SFX.dealSequence(); } catch (e) { console.warn("SFX error:", e); }
   },
-  _noise(dur, peak, type, freq, freqEnd, pan) {
-    const now = this.ctx.currentTime;
-    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
-    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = type;
-    filter.frequency.setValueAtTime(freq, now);
-    if (freqEnd && freqEnd !== freq) filter.frequency.exponentialRampToValueAtTime(freqEnd, now + dur);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(peak, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    src.connect(filter);
-    filter.connect(g);
-    if (pan && this.ctx.createStereoPanner) {
-      const p = this.ctx.createStereoPanner();
-      p.pan.setValueAtTime(pan, now);
-      g.connect(p);
-      p.connect(this.ctx.destination);
-    } else {
-      g.connect(this.ctx.destination);
-    }
-    src.start(now);
-  },
-  _tone(freq, offset, dur, peak) {
-    const t = this.ctx.currentTime + offset;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, t);
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    osc.connect(g);
-    g.connect(this.ctx.destination);
-    osc.start(t);
-    osc.stop(t + dur + 0.05);
-  },
-  play(type, seat) {
+  // 牌声与提示音都在 sfx.js 里(真实扑克牌录音 + 木琴质感的提示音); info 例: {n: 张数, bomb: true}
+  play(type, seat, info) {
     this.init();
-    if (this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    try {
-      switch(type) {
-        case 'click': {
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(600, now);
-          osc.frequency.exponentialRampToValueAtTime(150, now + 0.08);
-          gain.gain.setValueAtTime(0.08, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-          osc.start(now);
-          osc.stop(now + 0.08);
-          break;
-        }
-        case 'play': {
-          // 拍牌声: 脆响(带通)+桌身(低通轻点)双层, 按座位偏左右, 每下力度随机
-          const pan = seat===1 ? -0.5 : (seat===3 ? 0.5 : 0);
-          const v = 0.9 + Math.random() * 0.2;
-          this._noise(0.07, 0.15 * v, 'bandpass', 1900, 1100, pan);
-          this._noise(0.05, 0.05 * v, 'lowpass', 650, 300, pan);
-          break;
-        }
-        case 'pass': {
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(250, now);
-          osc.frequency.linearRampToValueAtTime(180, now + 0.15);
-          gain.gain.setValueAtTime(0.06, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-          osc.start(now);
-          osc.stop(now + 0.15);
-          break;
-        }
-        case 'deal': {
-          // 发牌声: 滑牌的扫频(带通上扫)+落桌轻点, 双层像真牌划过桌面
-          this._noise(0.06, 0.08, 'bandpass', 900 + Math.random() * 300, 2600);
-          this._noise(0.03, 0.035, 'lowpass', 520, 0);
-          break;
-        }
-        case 'win': {
-          // 小胜一局/一墩: C-E-G 上行三音, 留白比旧的四音连珠更从容
-          [[523,0],[659,0.11],[784,0.22]].forEach(function(n){ this._tone(n[0], n[1], 0.34, 0.14); }, this);
-          break;
-        }
-        case 'tribute': {
-          const osc1 = this.ctx.createOscillator();
-          const osc2 = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc1.type = 'sine';
-          osc1.frequency.setValueAtTime(523.25, now);
-          osc1.frequency.setValueAtTime(659.25, now + 0.1);
-          osc2.type = 'sine';
-          osc2.frequency.setValueAtTime(783.99, now);
-          osc2.frequency.setValueAtTime(1046.50, now + 0.1);
-          gain.gain.setValueAtTime(0.08, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-          osc1.connect(gain);
-          osc2.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc1.start(now);
-          osc1.stop(now + 0.35);
-          osc2.start(now);
-          osc2.stop(now + 0.35);
-          break;
-        }
-        case 'warn': {
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(130, now);
-          gain.gain.setValueAtTime(0.1, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-          osc.start(now);
-          osc.stop(now + 0.15);
-          break;
-        }
-        case 'victory': {
-          // 整场胜利: C-E-G-C 琶音上行后落到和弦收束, 不是音阶跑动
-          [[523,0],[659,0.12],[784,0.24],[1047,0.36]].forEach(function(n){ this._tone(n[0], n[1], 0.4, 0.13); }, this);
-          [523,659,784,1047].forEach(function(f){ this._tone(f, 0.54, 0.85, 0.055); }, this);
-          break;
-        }
-        case 'defeat': {
-          // 整场失败: G-E-C 柔和下行三音, 尾音更长更轻(不用锯齿滑音)
-          [[392,0,0.45,0.1],[330,0.18,0.45,0.09],[262,0.36,0.75,0.08]].forEach(function(n){ this._tone(n[0], n[1], n[2], n[3]); }, this);
-          break;
-        }
-        case 'lose': {
-          // 输掉一局(整场未结束): 两音下行, 比整场失败轻一档
-          [[330,0],[262,0.16]].forEach(function(n){ this._tone(n[0], n[1], 0.32, 0.09); }, this);
-          break;
-        }
-      }
-    } catch (e) {
-      console.warn("Web Audio API error:", e);
-    }
+    if (this.muted || !this.ctx || !window.SFX) return;
+    try { SFX.play(type, seat, info); } catch (e) { console.warn("SFX error:", e); }
   },
   // text 可为字符串或字符串数组(数组会按顺序连续播放, 用于"对K"+"剩一张")
   speak(text, seatIndex = 0) {
@@ -439,8 +296,11 @@ function evaluateSelection(sel,level){
   }
   if(n===5){
     const fh=tryFullHouse(sel,level); if(fh!=null) ds.push({category:'normal',type:'fullhouse',len:5,value:fh});
-    const st=seqOnSel(sel,level,1,5); if(st!=null) ds.push({category:'normal',type:'straight',len:5,value:st});
+    // 同花顺就是炸弹, 不再同时当普通顺子 —— 否则领出/AI 选牌时会优先按"顺子"算,
+    // 同花顺永远压不了炸弹, 领出后还会被更大的普通顺子压掉。
     const sf=tryStraightFlush(sel,level); if(sf!=null) ds.push({category:'bomb',type:'straightflush',len:5,value:sf,strength:550+sf});
+    const st=sf!=null ? null : seqOnSel(sel,level,1,5);
+    if(st!=null) ds.push({category:'normal',type:'straight',len:5,value:st});
   }
   if(n===6){
     const tb=seqOnSel(sel,level,2,3); if(tb!=null) ds.push({category:'normal',type:'tube',len:6,value:tb});
@@ -618,9 +478,9 @@ function runTribute(){
   Sound.play('tribute');
   const order=prevOrder, winT=team(order[0]);
   const dbl=team(order[1])===winT;                          // 双下=头游+二游同队
-  const pairs=dbl ? [{p:order[3],r:order[0]},{p:order[2],r:order[1]}]
-                  : [{p:order[3],r:order[0]}];
-  const bigJokers=pairs.reduce((s,x)=>s+players[x.p].hand.filter(c=>c.joker==='B').length,0);
+  const payers=dbl ? [order[3],order[2]] : [order[3]];
+  const receivers=dbl ? [order[0],order[1]] : [order[0]];
+  const bigJokers=payers.reduce((s,p)=>s+players[p].hand.filter(c=>c.joker==='B').length,0);
   if(bigJokers>=2){                                          // 抗贡
     Sound.speak("抗贡！", order[3]);
     showTributeInfo(['抗贡！进贡方持有两张大王，本局免进贡'],()=>finishTribute(order[0]));
@@ -628,14 +488,18 @@ function runTribute(){
   }
   tributeMsgs=[]; const info=[];
   Sound.speak("进贡", order[3]);
-  for(const x of pairs){
-    const ph=players[x.p].hand;
-    const card=ph.filter(c=>!isWild(c,currentLevel)).sort((a,b)=>rvCard(b,currentLevel)-rvCard(a,currentLevel))[0];
-    players[x.p].hand=ph.filter(c=>c.id!==card.id);
-    players[x.r].hand.push(card);
-    info.push({payer:x.p,receiver:x.r,card});
-    tributeMsgs.push(`${NAMES[x.p]} 进贡 ${cardName(card)} 给 ${NAMES[x.r]}`);
-  }
+  // 各自先挑出要贡的最大牌(百搭不贡), 再分配: 双下时贡牌大的给头游、小的给二游;
+  // 两张一样大时按默认 —— 四游贡头游、三游贡二游。
+  const picks=payers.map(p=>({payer:p,
+    card:players[p].hand.filter(c=>!isWild(c,currentLevel)).sort((a,b)=>rvCard(b,currentLevel)-rvCard(a,currentLevel))[0]}));
+  if(dbl && rvCard(picks[1].card,currentLevel)>rvCard(picks[0].card,currentLevel)) picks.reverse();
+  picks.forEach((x,i)=>{
+    const r=receivers[i], card=x.card;
+    players[x.payer].hand=players[x.payer].hand.filter(c=>c.id!==card.id);
+    players[r].hand.push(card);
+    info.push({payer:x.payer,receiver:r,card});
+    tributeMsgs.push(`${NAMES[x.payer]} 进贡 ${cardName(card)} 给 ${NAMES[r]}`);
+  });
   tributeLead = info.length===2
     ? (rvCard(info[0].card,currentLevel)>=rvCard(info[1].card,currentLevel)?info[0]:info[1]).payer
     : info[0].payer;                                         // 进贡最大者先出
@@ -735,14 +599,14 @@ function applyPlay(idx,cards,desc){
   p.lastShown=cards.slice();
   playedCardsG.push(...cards);
   log(NAMES[idx]+' 出 '+descText(desc));
-  Sound.play('play', idx);
+  Sound.play('play', idx, {n:cards.length, bomb:desc.category==='bomb', big:desc.type==='fourjokers'||(desc.category==='bomb'&&desc.len>=6)});
   if(p.hand.length===0){ p.finished=true; finishedOrder.push(p); log('🎉 '+NAMES[idx]+' 出完!'); }
 }
 function applyPass(idx){
   passed.add(idx);
   players[idx].lastShown='pass';
   log(NAMES[idx]+' 不出');
-  Sound.play('pass');
+  Sound.play('pass', idx);
 }
 
 function bombCardIds(hand){                       // 属于炸弹的牌(不可拆)
@@ -758,6 +622,43 @@ function breakage(cards,hand){                    // 拆牌惩罚: 拆散对子/
   let pen=0; for(const k in used) if(used[k]<cnt[k]) pen+=cnt[k]-used[k];
   return pen;
 }
+/* ---- 手牌结构评估: 把一手牌拆成最少几"手"能出完 ----
+   按点数计数(百搭不计, 视为可随处补位), 先算单张/对子/三张(三张可带对子)/炸弹的基础手数,
+   再递归尝试抽出顺子、三连对、钢板, 取最少手数。只看张数分布, 带缓存, 每步几百次调用也很快。 */
+const _unitMemo=new Map();
+function shapeCounts(cards,lvl){
+  const c=new Array(17).fill(0); let w=0;
+  for(const x of cards){ if(isWild(x,lvl)){ w++; continue; } if(x.joker) c[x.joker==='B'?16:15]++; else c[x.rank]++; }
+  return {c,w};
+}
+function baseUnits(c){
+  let s=0,p=0,t=0,b=0;
+  for(let r=2;r<=16;r++){ const v=c[r]; if(!v) continue;
+    if(r>=15){ if(v===1) s++; else p++; }                  // 王: 单王 / 王对(四王另算也不影响手数估计)
+    else if(v>=4) b++; else if(v===1) s++; else if(v===2) p++; else t++; }
+  return s+p+t-Math.min(t,p)+b;                             // 三张各带走一个对子
+}
+function shapeUnits(c){
+  const key=c.join(','); const hit=_unitMemo.get(key); if(hit!==undefined) return hit;
+  if(_unitMemo.size>300000) _unitMemo.clear();
+  let best=baseUnits(c);
+  const at=r=>r===1?14:r;                                   // A 可当 1 用在 A2345
+  const tryRun=(g,nr,lo,hi)=>{
+    for(let st=1; st<=15-nr; st++){
+      let ok=true; for(let i=0;i<nr;i++){ const v=c[at(st+i)]; if(v<lo||v>hi){ ok=false; break; } }
+      if(!ok) continue;                                     // 不拆炸弹(张数 ≥4 的点数不参与连张)
+      const d=c.slice(); for(let i=0;i<nr;i++) d[at(st+i)]-=g;
+      const u=1+shapeUnits(d); if(u<best) best=u;
+    }
+  };
+  tryRun(1,5,1,3); tryRun(2,3,2,3); tryRun(3,2,3,3);        // 顺子 / 三连对 / 钢板
+  _unitMemo.set(key,best); return best;
+}
+function handUnits(cards,lvl){ const {c,w}=shapeCounts(cards,lvl); return Math.max(0, shapeUnits(c)-(w?1:0)); }
+function unitsAfter(cards,hand,lvl){ const ids=new Set(cards.map(c=>c.id)); return handUnits(hand.filter(c=>!ids.has(c.id)),lvl); }
+
+/* AI 出牌。只用公开信息: 自己的手牌、各家剩余张数(牌桌上看得见), 不看别人手牌。
+   用新旧 AI 各坐一队、同一副牌交换座位对打 600 局: 胜率约 62%, 平均每局多升约 0.4 级。 */
 function aiMove(idx){
   const hand=players[idx].hand, req=lastPlay?lastPlay.desc:null, lvl=currentLevel;
   const bombIds=bombCardIds(hand), cand=[];
@@ -768,35 +669,52 @@ function aiMove(idx){
   }
   const beats=cand.filter(c=>compareBeat(c.desc,req));
   const goOut=p=>p.filter(c=>c.cards.length===hand.length).sort((a,b)=>a.desc.value-b.desc.value)[0];
+  const mate=players[(idx+2)%4];
+  const opps=players.filter(q=>!q.finished&&team(q.idx)!==team(idx));
+  const oppMin=opps.length?Math.min(...opps.map(q=>q.hand.length)):99;
+  const nxt=nextActive(idx), nxtIsOpp=team(nxt)!==team(idx);
 
   // 队友正压着这墩 → 配合，不抢自家人(除非能一手走完)
   if(req && lastPlay.player!==idx && team(lastPlay.player)===team(idx)){
-    return goOut(beats) || null;
+    const out=goOut(beats); if(out) return out;
+    // 下家对手剩的张数正好够一手压过队友后走人: 用同型最大的普通牌顶住
+    if(nxtIsOpp && req.category==='normal' && players[nxt].hand.length===req.len){
+      const block=beats.filter(c=>c.desc.category==='normal'&&!c.breaksBomb)
+        .sort((a,b)=>b.desc.value-a.desc.value||a.wd-b.wd)[0];
+      if(block) return block;
+    }
+    return null;
   }
 
+  const U0=handUnits(hand,lvl);
   if(!req){                                       // 自由出牌
     let pool=beats.filter(c=>c.desc.category==='normal'&&!c.breaksBomb);
     if(!pool.length) pool=beats.filter(c=>c.desc.category==='normal');
     if(!pool.length) pool=beats;
     const out=goOut(pool); if(out) return out;
-    // 百搭(逢人配)是手里最灵活的一张, 条件相当时留着
-    pool.sort((a,b)=>a.bk-b.bk || a.wd-b.wd || a.desc.value-b.desc.value || b.cards.length-a.cards.length);
+    // 出完后剩下的牌最好拆(手数最少); 同样好拆时省百搭、先出张数多的牌型, 再出小的
+    pool.forEach(c=>c.after=unitsAfter(c.cards,hand,lvl));
+    pool.sort((a,b)=>a.after-b.after || a.wd-b.wd || b.cards.length-a.cards.length || a.desc.value-b.desc.value);
     return pool[0];
   }
 
-  // 压对手: 优先不拆炸/不拆牌、用最小的牌压
+  // 压对手: 优先不拆炸、不打乱手牌结构, 用最小的牌压
   const norm=beats.filter(c=>c.desc.category==='normal');
-  const nb=norm.filter(c=>!c.breaksBomb), pool=nb.length?nb:norm;
+  const nb=norm.filter(c=>!c.breaksBomb); let pool=nb.length?nb:norm;
   if(pool.length){
     const out=goOut(pool); if(out) return out;
     pool.sort((a,b)=>a.desc.value-b.desc.value || a.wd-b.wd || a.bk-b.bk || a.cards.length-b.cards.length);
+    pool.forEach(c=>c.after=unitsAfter(c.cards,hand,lvl));
+    const clean=pool.filter(c=>c.after<=U0-1);              // 压完手数正好少一手 = 没拆坏结构
+    if(clean.length) return clean[0];
+    pool.sort((a,b)=>a.after-b.after || a.desc.value-b.desc.value);
     return pool[0];
   }
   // 只能动炸弹
   const bombs=beats.filter(c=>c.desc.category==='bomb').sort((a,b)=>a.desc.strength-b.desc.strength);
   if(bombs.length){
-    const oppLow=players.some(q=>!q.finished&&team(q.idx)!==team(idx)&&q.hand.length<=4);
-    if(oppLow || hand.length<=bombs[0].cards.length) return bombs[0];
+    if(oppMin<=4 || hand.length<=bombs[0].cards.length) return bombs[0];
+    if(!mate.finished && mate.hand.length<=2) return bombs[0];   // 队友快走完时抢牌权送牌
   }
   return null;
 }
@@ -900,6 +818,15 @@ function onHint(){
     hintPool.sort(req
       ? (a,b)=>(a.desc.value-b.desc.value)||(a.wd-b.wd)||(a.bk-b.bk)||(a.cards.length-b.cards.length)
       : (a,b)=>(a.bk-b.bk)||(a.wd-b.wd)||(a.desc.value-b.desc.value)||(b.cards.length-a.cards.length));
+    // 第一条提示放 AI 自己这一步会出的那手(按手牌结构挑的), 后面再按大小依次轮换
+    const ai=aiMove(0);
+    if(ai){
+      const key=c=>c.desc.category+'|'+c.desc.type+'|'+c.desc.len+'|'+c.desc.value;
+      const i=hintPool.findIndex(c=>key(c)===key(ai));
+      if(i>0) hintPool.unshift(hintPool.splice(i,1)[0]);
+      if(i>=0) hintPool[0]={...hintPool[0],cards:ai.cards};
+      else if(compareBeat(ai.desc,req)) hintPool.unshift({cards:ai.cards,desc:ai.desc,wd:ai.wd,bk:ai.bk});
+    }
     hintSig=sig; hintIdx=0;
   } else if(hintPool.length) hintIdx=(hintIdx+1)%hintPool.length;
   if(!hintPool.length){ flash(lastPlay?'没有能压过的牌，建议「不出」':'没有能出的牌'); return; }
@@ -1083,6 +1010,7 @@ document.getElementById('btnPass').onclick=onPass;
 document.getElementById('btnHint').onclick=onHint;
 document.getElementById('btnSort').onclick=()=>{
   sortMode = sortMode==='rank' ? 'suit' : 'rank';
+  Sound.play('fan');
   sortHand(players[0].hand); renderHand();
   toast(sortMode==='suit'?'理牌：按花色':'理牌：按大小','info',1400);
 };

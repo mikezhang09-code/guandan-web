@@ -6,8 +6,9 @@ This is a dependency-free static web app. `index.html` is the game selector; `gu
 `shengji.html` contain the complete Guandan and Shengji games, including inline CSS and JavaScript;
 `help.html` contains illustrated rules. Shared presentation assets are in `theme.css` and `theme.js`.
 Audio is stored under `voices/<seat>/`, with its generated manifest in `voices.js`. Tooling for
-regenerating voice assets lives in `tools/` (when present). Keep the two game files conceptually in
-sync when changing duplicated card, sound, or rendering behavior.
+regenerating voice assets, the rule tests, and the AI simulations live in `tools/`. Keep the two game
+files conceptually in sync when changing duplicated card, sound, or rendering behavior.
+`design_handoff_card_games/` is a design reference and is not shipped.
 
 ## Build, Test, and Development Commands
 
@@ -19,6 +20,14 @@ python3 -m http.server 8000
 
 Then open `http://localhost:8000` and test through `index.html`. Opening the HTML files directly also
 works, but a local server better matches deployment on GitHub Pages.
+
+Tests need Node 20+ (and git for the simulators):
+
+```bash
+node tools/test_rules.js            # rule unit cases
+node tools/check_simulations.js 30  # same gate CI runs
+node tools/compare_ai.js            # new AI vs HEAD's AI (strength, not legality)
+```
 
 ## Coding Style & Naming Conventions
 
@@ -33,10 +42,13 @@ Do not hand-edit `voices.js`. Add new phrases at the end of `build_phrases()` in
 
 ## Testing Guidelines
 
-No automated test suite or coverage requirement is committed. After logic changes, play both games in
-a browser and exercise deal, bidding/tribute, legal-follow, scoring, and end-of-game flows. For
-engine changes, use an ad-hoc headless AI-vs-AI simulation to check card conservation and complete
-rounds; do not commit throwaway scripts unless they become maintained tests.
+CI runs `tools/test_rules.js` and `tools/check_simulations.js` on every pull request and push to
+`main`; both must pass. When you change or fix a rule, add a case to `tools/test_rules.js` that fails
+before the fix and passes after. For AI changes, run `node tools/compare_ai.js` and include its output
+in the PR; only ship changes it rates stronger (or neutral with a clear reason). After any
+logic change, also play both games in a browser and exercise deal, declaring/tribute, legal-follow,
+throws, scoring, and end-of-game flows. Do not commit throwaway scripts unless they become maintained
+tests.
 
 ## Commit & Pull Request Guidelines
 

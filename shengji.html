@@ -72,6 +72,7 @@
   </div></div>
 </div>
 
+<script src="sfx.js"></script>
 <script src="voices.js"></script>
 <script>
 /* ============================ 声音合成器 ============================ */
@@ -83,6 +84,7 @@ const Sound = {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (AudioContextClass) {
         this.ctx = new AudioContextClass();
+        if (window.SFX) SFX.attach(this.ctx);
       }
       this.muted = localStorage.getItem('game_sound_muted') === 'true';
       this.updateToggleButton();
@@ -108,138 +110,14 @@ const Sound = {
   },
   dealSequence() {
     this.init();
-    if (this.muted || !this.ctx) return;
-    for (let i = 0; i < 8; i++) {
-      setTimeout(() => this.play('deal'), i * 50);
-    }
+    if (this.muted || !this.ctx || !window.SFX) return;
+    try { SFX.dealSequence(); } catch (e) { console.warn("SFX error:", e); }
   },
-  _noise(dur, peak, type, freq, freqEnd, pan) {
-    const now = this.ctx.currentTime;
-    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
-    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = type;
-    filter.frequency.setValueAtTime(freq, now);
-    if (freqEnd && freqEnd !== freq) filter.frequency.exponentialRampToValueAtTime(freqEnd, now + dur);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(peak, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    src.connect(filter);
-    filter.connect(g);
-    if (pan && this.ctx.createStereoPanner) {
-      const p = this.ctx.createStereoPanner();
-      p.pan.setValueAtTime(pan, now);
-      g.connect(p);
-      p.connect(this.ctx.destination);
-    } else {
-      g.connect(this.ctx.destination);
-    }
-    src.start(now);
-  },
-  _tone(freq, offset, dur, peak) {
-    const t = this.ctx.currentTime + offset;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, t);
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    osc.connect(g);
-    g.connect(this.ctx.destination);
-    osc.start(t);
-    osc.stop(t + dur + 0.05);
-  },
-  play(type, seat) {
+  // 牌声与提示音都在 sfx.js 里(真实扑克牌录音 + 木琴质感的提示音); info 例: {n: 张数, bomb: true}
+  play(type, seat, info) {
     this.init();
-    if (this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    try {
-      switch(type) {
-        case 'click': {
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(600, now);
-          osc.frequency.exponentialRampToValueAtTime(150, now + 0.08);
-          gain.gain.setValueAtTime(0.08, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-          osc.start(now);
-          osc.stop(now + 0.08);
-          break;
-        }
-        case 'play': {
-          // 拍牌声: 脆响(带通)+桌身(低通轻点)双层, 按座位偏左右, 每下力度随机
-          const pan = seat===1 ? -0.5 : (seat===3 ? 0.5 : 0);
-          const v = 0.9 + Math.random() * 0.2;
-          this._noise(0.07, 0.15 * v, 'bandpass', 1900, 1100, pan);
-          this._noise(0.05, 0.05 * v, 'lowpass', 650, 300, pan);
-          break;
-        }
-        case 'pass': {
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(250, now);
-          osc.frequency.linearRampToValueAtTime(180, now + 0.15);
-          gain.gain.setValueAtTime(0.06, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-          osc.start(now);
-          osc.stop(now + 0.15);
-          break;
-        }
-        case 'deal': {
-          // 发牌声: 滑牌的扫频(带通上扫)+落桌轻点, 双层像真牌划过桌面
-          this._noise(0.06, 0.08, 'bandpass', 900 + Math.random() * 300, 2600);
-          this._noise(0.03, 0.035, 'lowpass', 520, 0);
-          break;
-        }
-        case 'win': {
-          // 小胜一局/一墩: C-E-G 上行三音, 留白比旧的四音连珠更从容
-          [[523,0],[659,0.11],[784,0.22]].forEach(function(n){ this._tone(n[0], n[1], 0.34, 0.14); }, this);
-          break;
-        }
-        case 'warn': {
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(130, now);
-          gain.gain.setValueAtTime(0.1, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-          osc.start(now);
-          osc.stop(now + 0.15);
-          break;
-        }
-        case 'victory': {
-          // 整场胜利: C-E-G-C 琶音上行后落到和弦收束, 不是音阶跑动
-          [[523,0],[659,0.12],[784,0.24],[1047,0.36]].forEach(function(n){ this._tone(n[0], n[1], 0.4, 0.13); }, this);
-          [523,659,784,1047].forEach(function(f){ this._tone(f, 0.54, 0.85, 0.055); }, this);
-          break;
-        }
-        case 'defeat': {
-          // 整场失败: G-E-C 柔和下行三音, 尾音更长更轻(不用锯齿滑音)
-          [[392,0,0.45,0.1],[330,0.18,0.45,0.09],[262,0.36,0.75,0.08]].forEach(function(n){ this._tone(n[0], n[1], n[2], n[3]); }, this);
-          break;
-        }
-        case 'lose': {
-          // 输掉一局(整场未结束): 两音下行, 比整场失败轻一档
-          [[330,0],[262,0.16]].forEach(function(n){ this._tone(n[0], n[1], 0.32, 0.09); }, this);
-          break;
-        }
-      }
-    } catch (e) {
-      console.warn("Web Audio API error:", e);
-    }
+    if (this.muted || !this.ctx || !window.SFX) return;
+    try { SFX.play(type, seat, info); } catch (e) { console.warn("SFX error:", e); }
   },
   // text 可为字符串或字符串数组(数组会按顺序连续播放)
   speak(text, seatIndex = 0) {
@@ -396,8 +274,11 @@ function detectCombo(cards){
 }
 function tractorVal(c){
   if(isTrump(c)){
-    if(c.joker==='B') return 15;
-    if(c.joker==='S') return 14;
+    // 有主时序列是 …主A(11) < 副级牌(12) < 主级牌(13) < 小王(14) < 大王(15);
+    // 无主时没有"主级牌"这一档, 王要紧接着级牌排, 否则 级牌对+小王对 连不成拖拉机。
+    const nt = !trumpSuit || trumpSuit==='NT';
+    if(c.joker==='B') return nt ? 14 : 15;
+    if(c.joker==='S') return nt ? 13 : 14;
     if(c.rank===level){
       return (trumpSuit!=='NT' && c.suit===trumpSuit) ? 13 : 12;
     }
@@ -446,6 +327,11 @@ function validateFollow(sel,hand,lead){
     const needPairs=Math.min(lead.size/2, countPairs(hand, lead.group));
     if(countPairs(sel, lead.group) < needPairs)
       return {ok:false, why:`有对子时必须尽量用对子跟`};
+    // 手里有同门、同长度的拖拉机, 就必须出拖拉机, 不能拆成散对子跟
+    if(tractorsOf(G, lead.size).length){
+      const c=detectCombo(sel);
+      if(!c || c.type!=='tractor' || c.size!==lead.size) return {ok:false, why:'有同门拖拉机时必须出拖拉机'};
+    }
   }
   // 跟甩牌: 有对子就必须跟对(不能拆对保留来牵制)
   if(lead.type==='throw' && lead.pairs>0){
@@ -458,6 +344,10 @@ function validateFollow(sel,hand,lead){
 function forcedFollow(hand,lead){             // 一定合法的兜底跟牌
   const G=hand.filter(c=>inGroup(c,lead.group)).slice().sort((a,b)=>tval(a)-tval(b));
   const need=Math.min(lead.size,G.length), out=[];
+  if(lead.type==='tractor'){                  // 有同门拖拉机就出最小的那一条
+    const trs=tractorsOf(G, lead.size);
+    if(trs.length) return trs[0];
+  }
   // 需要跟的对子数: 对子=1, 拖拉机=尽量用现有对子凑, 甩牌=其含的对子数
   const needPairs = lead.type==='pair' ? 1
     : lead.type==='tractor' ? Math.min(lead.size/2, countPairs(G, lead.group))
@@ -478,10 +368,12 @@ function forcedFollow(hand,lead){             // 一定合法的兜底跟牌
 function trickWinner(){
   const lead=trick[0].combo;
   if(lead && lead.type==='throw'){
-    // 甩牌已是同花色最大, 默认领出者赢; 仅当有人缺门用同张数主牌"毙"时被压(取最大者)
+    // 甩牌已是同花色最大, 默认领出者赢; 仅当有人缺门用同张数主牌"毙"时被压(取最大者)。
+    // 毙牌必须在牌型上盖得住: 甩了几个对子/多长的拖拉机, 主牌里也得有同样的对子/拖拉机,
+    // 不能用一把散主就毙掉带对子的甩牌。
     let winner=trick[0].seat, ruffed=false, ruffTop=-1; const N=lead.size;
     for(let i=1;i<trick.length;i++){ const t=trick[i];
-      if(lead.group!=='T' && t.cards.length===N && t.cards.every(isTrump)){
+      if(lead.group!=='T' && t.cards.length===N && t.cards.every(isTrump) && coversThrowShape(trick[0].cards, t.cards)){
         const top=Math.max(...t.cards.map(tval));
         if(!ruffed || top>ruffTop){ ruffed=true; ruffTop=top; winner=t.seat; }
       }
@@ -513,6 +405,7 @@ function sortHand(h){
 function sortLabelSj(){ return sortModeSj==='suit'?'理牌：按花色':(sortModeSj==='rank'?'理牌：按大小':'理牌：主牌优先'); }
 function cycleSortSj(){
   sortModeSj = sortModeSj==='trump'?'suit':(sortModeSj==='suit'?'rank':'trump');
+  Sound.play('fan');
   if(players[0]) sortHand(players[0].hand);
   renderHand();
   toast(sortLabelSj(),'info',1400);
@@ -607,7 +500,7 @@ function selectionPreviewSj(){
     const tw=validateThrow(sel);
     if(tw.ok){
       const fail=throwBeatable(sel,tw.group,0);
-      if(fail) return {warn:true,text:`甩牌会被压：${fail.joker?(fail.joker==='B'?'大王':'小王'):(SUIT_SYM[fail.suit]+rankText(fail))} 可能被压，按出牌只出最小的`};
+      if(fail) return {warn:true,text:`甩牌会被压：${cardsTextSj(fail)} 会被压住，按出牌只会出这一手`};
       return {text:`甩牌（${sel.length}张，一时无人能压）`};
     }
     return {warn:true,text:`已选 ${sel.length} 张：${tw.why}`};
@@ -763,11 +656,12 @@ function startDeal(){
 }
 function dealStep(){
   if(dealIdx<100){
+    if(dealIdx===0) Sound.play('shuffle');      // 开始发牌前先洗牌
     const seat=dealIdx%4;
     players[seat].hand.push(dealPile[dealIdx]);
     sortHand(players[seat].hand);
     dealIdx++;
-    if(dealIdx%4===0) Sound.play('deal');
+    Sound.play('deal', seat);
     aiMaybeDeclare();
     renderDeal();
     dealTimer=setTimeout(dealStep, DEAL_MS);
@@ -890,7 +784,7 @@ function skipDeal(){
   if(dealTimer){ clearTimeout(dealTimer); dealTimer=null; }
   while(dealIdx<100){ players[dealIdx%4].hand.push(dealPile[dealIdx]); dealIdx++; }
   players.forEach(p=>sortHand(p.hand));
-  kitty=dealPile.slice(100); aiMaybeDeclare(); renderDeal();
+  kitty=dealPile.slice(100); aiMaybeDeclare(); renderDeal(); Sound.play('fan');
   log(`已跳过发牌，可亮主/反主（约 ${(DECLARE_WINDOW_MS/1000).toFixed(1)} 秒）`);
   beginDeclareWindow();
 }
@@ -1039,7 +933,7 @@ function commit(seat,cards){
   trick.push({seat,cards:cards.slice(),combo});
   playedCards.push(...cards);
   log(`${NAMES[seat]} 出 ${cards.map(rankText).join('')}`);
-  Sound.play('play', seat);
+  Sound.play('play', seat, {n:cards.length});
   turnPos++; takeTurn();
 }
 function resolveTrick(){
@@ -1050,7 +944,7 @@ function resolveTrick(){
   document.getElementById('play'+w).classList.add('win');
   lastTrickInfo={winner:w, size:trick[0].cards.length, combo:trick[0].combo};
   log(`${NAMES[w]} 赢墩` + (p?`，得 ${p} 分`:''));
-  Sound.play(wt === team(0) ? 'win' : 'pass');
+  Sound.play('collect', w, {points:p, ours: wt===team(0)});   // 收墩声; 有分时才加提示音(旧版每墩都响一串和弦)
   renderStatus();
   const done = players.every(pl=>pl.hand.length===0);
   setTimeout(()=>{ if(done) endDeal(); else startTrick(w); }, (Sound.muted?900:1300)*speedMul());
@@ -1112,7 +1006,7 @@ function leadCandidateScore(seat,cards,kind){
   if(cards.length>1) score+=(cards.length-1)*12;
   if(isT){
     const trumpCount=hand.filter(isTrump).length;
-    score+=declarerSide ? (trumpCount>=7?32:-12) : -18;
+    score+=declarerSide ? (trumpCount>=9?32:-12) : -18;   // 庄家主牌够多(≥9)才主动调主
     score+=Math.min(24,Math.max(...cards.map(tval))/40);
   } else if(cards.length===1){
     const suitCount=hand.filter(c=>!isTrump(c)&&c.suit===group).length;
@@ -1122,7 +1016,13 @@ function leadCandidateScore(seat,cards,kind){
     if(cards[0].rank<=10 && !points) score+=12;
     if(sameCount>=2) score-=45;
   }
-  if(!isT && anotherPlayerKnownVoid(seat,group)) score-=kind==='throw'?70:24;
+  if(!isT){
+    // 对手已知缺这门 → 会被毙, 少出; 只有队友缺这门 → 队友可以将吃, 反而值得领
+    const oppVoid=[0,1,2,3].some(i=>team(i)!==team(seat)&&voidGroups[i].has(group));
+    const mateVoid=voidGroups[(seat+2)%4].has(group);
+    if(oppVoid) score-=kind==='throw'?70:24;
+    else if(mateVoid && kind!=='throw') score+=30;
+  }
   if(safeLead) score+=declarerSide?35:30;
   if(hand.length<=cards.length+4) score+=25;
   return score;
@@ -1264,7 +1164,8 @@ function aiFollow(seat){
 /* ===== 甩牌 =====
    规则: 领出时可把同一门花色的多张牌一起甩出。只有当甩出的每一手(单张/对子)
    都没有对手能压过(同花色更大的牌都已出过或在自己手里)时才甩得出去;
-   只要有一张能被压, 即甩牌失败, 强制打出其中最小的一张。            */
+   只要有一手能被压, 即甩牌失败, 强制打出被压住的那一类里最小的一手
+   (单张被压出最小单张, 对子被压出最小对子, 拖拉机被压出那条拖拉机)。 */
 function validateThrow(sel){
   if(sel.length<2) return {ok:false, why:'请出单张/对子/连对，或同花色多张甩牌'};
   const g = isTrump(sel[0]) ? 'T' : sel[0].suit;
@@ -1293,6 +1194,22 @@ function oppMaxPairVal(og){                    // 某玩家该组内最大对子
   return best;
 }
 function smallestOf(sel){ return sel.slice().sort((a,b)=>tval(a)-tval(b))[0]; }
+function cardsTextSj(cards){ return cards.map(c=>c.joker?(c.joker==='B'?'大王':'小王'):(SUIT_SYM[c.suit]+rankText(c))).join(' '); }
+function pairCardsOf(sel,rep){ return sel.filter(c=>comboKey(c)===comboKey(rep)).slice(0,2); }
+// 毙甩牌时主牌的牌型是否盖得住甩出的牌型: 总对子数不少于甩牌, 且甩牌里每条拖拉机
+// (从长到短)都能在毙牌里找到一条不短于它的连对来对应。
+function coversThrowShape(leadCards, cards){
+  const L=decomposeThrow(leadCards), R=decomposeThrow(cards);
+  const pairsOf=d=>d.pairs.length + d.tractors.reduce((s,t)=>s+t.length,0);
+  if(pairsOf(R) < pairsOf(L)) return false;
+  const have=R.tractors.map(t=>t.length);
+  for(const n of L.tractors.map(t=>t.length).sort((a,b)=>b-a)){
+    have.sort((a,b)=>a-b);
+    const i=have.findIndex(h=>h>=n); if(i<0) return false;
+    const left=have[i]-n; have.splice(i,1); if(left>=2) have.push(left);
+  }
+  return true;
+}
 function makeThrowCombo(sel,group){
   const {tractors, pairs}=decomposeThrow(sel);
   const totalPairs=pairs.length + tractors.reduce((s,t)=>s+t.length,0);   // 扣底倍率按总对子数算, 不分是否连成拖拉机
@@ -1305,23 +1222,25 @@ function countPairs(cards, group){
     const k=comboKey(c); m[k]=(m[k]||0)+1; if(m[k]%2===0) n++; }
   return n;
 }
-// 甩牌是否会被压: 返回需强制打出的最小牌(失败) 或 null(成功)。
+// 甩牌是否会被压: 返回需强制打出的那一手牌(数组, 失败) 或 null(成功)。
 // 连对(拖拉机)只能被对手同样张数(或更长里含相同张数连续段)的拖拉机压过, 不是随便两个更大的散对子就能压;
 // 独立对子/单张则按原规则, 对手有更大的对子/单张就算能压。
 function throwBeatable(sel, group, seat){
   const {tractors, pairs, singles}=decomposeThrow(sel);
   const opps=players.filter(p=>p.idx!==seat);
+  const smallestSingle=()=>[smallestOf(singles)];
+  const smallestPair=()=>pairCardsOf(sel, smallestOf(pairs));
   for(const opp of opps){
     const og=opp.hand.filter(c=>inGroup(c,group));
     if(!og.length) continue;
     const maxSingle=Math.max(...og.map(tval));
-    for(const s of singles) if(maxSingle>tval(s)) return smallestOf(sel);
+    for(const s of singles) if(maxSingle>tval(s)) return smallestSingle();
     if(pairs.length){ const mp=oppMaxPairVal(og);
-      for(const p of pairs) if(mp>tval(p)) return smallestOf(sel); }
+      for(const p of pairs) if(mp>tval(p)) return smallestPair(); }
     for(const tr of tractors){
       const oppTr=tractorsOf(og, tr.length*2);
       const oppTrMax=oppTr.length ? Math.max(...oppTr.map(t=>Math.max(...t.map(tval)))) : -1;
-      if(oppTrMax>Math.max(...tr.map(tval))) return smallestOf(sel);
+      if(oppTrMax>Math.max(...tr.map(tval))) return tr.flatMap(rep=>pairCardsOf(sel,rep));
     }
   }
   return null;
@@ -1339,17 +1258,27 @@ function unseenCardsForAI(seat){
   return (dealPile||[]).filter(c=>!known.has(c.id));
 }
 
-// AI 甩牌: 只在未知牌已经无法构成毙牌风险时甩出，避免利用隐藏手牌。
+// AI 甩牌。只用公开信息: 自己的手牌、已出的牌、自己坐庄时看到的底牌, 以及桌上看得见的缺门。
+// 某门里比"所有未见牌"都大的单张, 和比"未见牌里可能凑成的最大对子"都大的对子, 别人一定压不住,
+// 所以甩出去规则上必然成功(未见牌包含了所有对手的手牌)。会不会被毙: 只在已知有对手缺这门、
+// 而外面还有主牌时放弃; 旧版要求"外面一张主牌都没有"才甩, 几乎整局都甩不出去。
 function bestThrow(seat){
   const hand=players[seat].hand, unseen=unseenCardsForAI(seat);
-  let pick=null;
+  const outsideTrump=unseen.some(isTrump);
+  let pick=null, pickScore=-1;
   for(const s of SUITS){
     const mine=hand.filter(c=>!isTrump(c)&&c.suit===s);
     if(mine.length<2) continue;
-    if(unseen.some(isTrump)) continue;
-    const oppMax=Math.max(-1,...unseen.filter(c=>!isTrump(c)&&c.suit===s).map(tval));
-    const safe=mine.filter(c=>tval(c)>oppMax);
-    if(safe.length>=2 && (!pick || safe.length>pick.length)) pick=safe;
+    const oppVoid=[0,1,2,3].some(i=>team(i)!==team(seat)&&voidGroups[i].has(s));
+    if(oppVoid && outsideTrump) continue;
+    const us=unseen.filter(c=>!isTrump(c)&&c.suit===s);
+    const maxSingle=Math.max(-1,...us.map(tval)), maxPair=oppMaxPairVal(us);
+    const sel=[];
+    for(const pr of groupPairs(mine)) if(tval(pr[0])>maxPair) sel.push(...pr);
+    for(const c of mine) if(!sel.includes(c) && tval(c)>maxSingle) sel.push(c);
+    if(sel.length<2 || detectCombo(sel)) continue;     // 不足两张, 或本身就是对子/拖拉机(按普通牌型领)
+    const score=sel.length + sel.reduce((sum,c)=>sum+pts(c),0)/10;
+    if(score>pickScore){ pickScore=score; pick=sel; }
   }
   return pick;
 }
@@ -1401,9 +1330,8 @@ function onPlay(){ if(!(phase==='play'&&trickOrder[turnPos]===0)) return;
       if(!tw.ok){ flash(tw.why); return; }
       const fail=throwBeatable(sel, tw.group, 0);
       if(fail){
-        const nm=fail.joker?(fail.joker==='B'?'大王':'小王'):(SUIT_SYM[fail.suit]+rankText(fail));
-        flash(`甩牌失败：${nm} 可能被压，强制出最小`);
-        selected.clear(); commit(0,[fail]); return;
+        flash(`甩牌失败：${cardsTextSj(fail)} 会被压住，只能出这一手`);
+        selected.clear(); commit(0,fail); return;
       }
     }
   } else {
