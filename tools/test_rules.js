@@ -163,6 +163,35 @@ const GUANDAN_TESTS = `
     check('掼蛋: 贡牌一样大时头游收他下家的贡牌', players[1].hand.some(c=>c.id===a2.id), '头游手牌: '+names(players[1].hand));
     check('掼蛋: 贡牌一样大时由贡给头游的人先出', tributeLead===2, 'tributeLead='+tributeLead);
   }
+  // 抗贡: 进贡方持有两张大王, 本局免进贡
+  {
+    currentLevel=2;
+    players=[0,1,2,3].map(i=>({idx:i,hand:[],finished:false,lastShown:null}));
+    const bj1=J('B'), bj2=J('B'), low=C('C',3);
+    players[2].hand=[bj1,bj2,low]; players[0].hand=[C('C',4),C('C',5)];
+    players[1].hand=[C('H',9)]; players[3].hand=[C('S',9)];
+    prevOrder=[1,3,0,2];                                    // 双下: 进贡方是 2 和 0
+    showTributeInfo=()=>{};
+    runTribute();
+    check('掼蛋: 双大王抗贡时免进贡(牌没有移动)', players[2].hand.length===3 && players[1].hand.length===1 && players[1].hand[0].rank===9, 'payer手牌: '+names(players[2].hand));
+  }
+  // 炸弹完整序: 4炸 < 5炸 < 同花顺 < 6炸 < 7炸 < 四王炸; 同强度不压同强度
+  {
+    const bomb=cards=>evaluateSelection(cards,2).find(d=>d.category==='bomb');
+    const b4=bomb([C('S',5),C('D',5),C('C',5),C('H',5)]);
+    const b5=bomb([C('S',9),C('D',9),C('C',9),C('H',9),C('S',9)]);
+    const sf=bomb([C('S',3),C('S',4),C('S',5),C('S',6),C('S',7)]);
+    const b6=bomb([C('S',8),C('D',8),C('C',8),C('H',8),C('S',8),C('D',8)]);
+    const b7=bomb([C('S',6),C('D',6),C('C',6),C('H',6),C('S',6),C('D',6),C('C',6)]);
+    const four=bomb([J('S'),J('S'),J('B'),J('B')]);
+    check('掼蛋: 4炸压不过 5炸', b4 && b5 && !compareBeat(b4,b5) && compareBeat(b5,b4));
+    check('掼蛋: 同花顺压过 5炸', sf && b5 && compareBeat(sf,b5) && !compareBeat(b5,sf));
+    check('掼蛋: 同花顺压不过 6炸', sf && b6 && !compareBeat(sf,b6) && compareBeat(b6,sf));
+    check('掼蛋: 7炸压过同花顺', b7 && sf && compareBeat(b7,sf) && !compareBeat(sf,b7));
+    check('掼蛋: 四王炸最大', four && b7 && compareBeat(four,b7) && !compareBeat(b7,four));
+    check('掼蛋: 同强度炸弹不能互相压', b4 && !compareBeat(b4,b4));
+    check('掼蛋: 炸弹压任何普通牌', b4 && compareBeat(b4,{category:'normal',type:'single',len:1,value:14}));
+  }
   // 三带二可以带一对王
   {
     const fh=evaluateSelection([C('S',9),C('H',9),C('D',9),J('B'),J('B')],2);
@@ -347,6 +376,41 @@ const SHENGJI_TESTS = `
     check('升级: 甩牌失败时强制出被压的对子', arr.length===2 && arr.every(c=>c.rank===12), names(arr));
     players[1].hand=[C('H',3),C('C',5)];
     check('升级: 无人能压时甩牌成功', !throwBeatable(sel,'H',0));
+  }
+  // 亮主: 强度 = 单级牌1 < 级牌对2 < 小王对3 < 大王对4; 只能反更高的主, 自己加固限同花色
+  {
+    setTrump(2,'S');
+    declaration=null;
+    players=[0,1,2,3].map(i=>({idx:i,hand:[],lastShown:null}));
+    players[1].hand=[C('C',2)];
+    let o=declareOptions(1);
+    check('升级: 单张级牌亮主强度 1', o.length===1 && o[0].suit==='C' && o[0].strength===1, JSON.stringify(o));
+    players[1].hand=[C('C',2),C('C',2)];
+    o=declareOptions(1);
+    check('升级: 级牌对亮主强度 2', o.some(x=>x.suit==='C'&&x.strength===2), JSON.stringify(o));
+    players[1].hand=[J('S'),J('S')];
+    o=declareOptions(1);
+    check('升级: 小王对亮无主强度 3', o.some(x=>x.suit==='NT'&&x.strength===3), JSON.stringify(o));
+    players[1].hand=[J('B'),J('B')];
+    o=declareOptions(1);
+    check('升级: 大王对亮无主强度 4', o.some(x=>x.suit==='NT'&&x.strength===4), JSON.stringify(o));
+    declaration={seat:1,suit:'C',strength:2};
+    check('升级: 不能反更弱的主', !canDeclare(0,'D',1));
+    check('升级: 别人可以用更强的反主', canDeclare(0,'D',4));
+    check('升级: 自己加固不能换花色', !canDeclare(1,'S',4));
+    check('升级: 自己同花色加固可以', canDeclare(1,'C',3));
+    declaration=null;
+    setDeclaration(0,'C',1);
+    check('升级: 亮主后定主色', trumpSuit==='C' && declaration.seat===0 && declaration.strength===1, JSON.stringify(declaration));
+    declaration=null;
+  }
+  // 抠底: 最后一墩是单张时倍数 ×2
+  {
+    setTrump(5,'S'); declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; gameOver=false;
+    teamPoints=[0,30]; kitty=[C('H',10),C('D',10)]; throwPenalty=[0,0];
+    lastTrickInfo={winner:1,combo:{type:'single',size:1,group:'S',topVal:100}};
+    SLOG={}; endDeal(); const r=SLOG.result; SLOG=null;
+    check('升级: 抠底单张按 ×2 计(30+20×2=70, 庄家升 1 级)', r && r.defPoints===70 && r.gain===1 && teamLevels[0]===3 && declarerTeam===0, JSON.stringify(r)+' teamLevels='+teamLevels);
   }
   this.__results=__results;
 `;
