@@ -251,6 +251,17 @@ const SHENGJI_TESTS = `
     const ntT=detectCombo([C('H',2),C('C',2),J('S'),J('S')]);
     check('升级: 无主时混色级牌对+小王对是拖拉机', ntT && ntT.type==='tractor', JSON.stringify(ntT));
   }
+  // 单张牌序: 主级牌 > 副级牌 > 主花色 A; 等大单张先出者赢
+  {
+    setTrump(2,'S');
+    const one=c=>detectCombo([c]);
+    trick=[{seat:0,cards:[C('S',14)],combo:one(C('S',14))},{seat:1,cards:[C('H',2)],combo:one(C('H',2))}];
+    check('升级: 副级牌单张压得过主花色 A', trickWinner()===1, 'winner='+trickWinner());
+    trick=[{seat:0,cards:[C('H',2)],combo:one(C('H',2))},{seat:2,cards:[C('S',2)],combo:one(C('S',2))}];
+    check('升级: 主级牌单张压得过副级牌', trickWinner()===2, 'winner='+trickWinner());
+    trick=[{seat:0,cards:[C('H',2)],combo:one(C('H',2))},{seat:1,cards:[C('C',2)],combo:one(C('C',2))}];
+    check('升级: 副级牌跨花色单张等大, 先出者赢', trickWinner()===0, 'winner='+trickWinner());
+  }
   // 跟拖拉机: 手里有同门拖拉机就必须出拖拉机
   {
     setTrump(2,'S');

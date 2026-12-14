@@ -103,6 +103,8 @@ Game-specific mechanics worth knowing before touching logic:
   `autoReturn`) after each deal, based on the previous deal's finishing order; on a double-down the larger
   tribute card goes to the first finisher. `evaluateSelection` returns every reading of a selection — a
   5-card same-suit run is returned **only** as `straightflush` (a bomb), never also as `straight`.
+  Runs (顺子/三连对/钢板/同花顺) span 3..A only — 2s, jokers and level cards are never adjacent
+  members (the hearts wild may still stand in for a missing rank, including the level slot).
   `aiMove` scores candidates by `unitsAfter` (`handUnits`/`shapeUnits`: the fewest plays the remaining
   hand decomposes into, memoized on rank counts); this is the main source of its strength.
 - **Shengji**: `teamLevels` tracks each team's level independently. Trump is declared **during the deal**
@@ -113,8 +115,10 @@ Game-specific mechanics worth knowing before touching logic:
   uses `tractorVal`, which differs with/without a trump suit (in NT the jokers sit right above the level
   cards). Throws (甩牌) are validated by `throwBeatable` (returns the forced component on failure) and
   ruffs of a throw must pass `coversThrowShape`. Dealer buries 8 kitty cards (`beginBury`/`confirmBury`/
-  `aiBury`). AI only uses public info: own hand, played cards, kitty if dealer, and `voidGroups`
-  inferred from the table — never other players' hands.
+  `aiBury`). Off-level cards (level rank, non-trump suit) are mutually equal and pair/tractor across
+  suits; the trump-suited level card sits one step above them (`tval` 1004 vs 1003), and in NT all level
+  cards form one equal group. AI only uses public info: own hand, played cards, kitty if dealer, and
+  `voidGroups` inferred from the table — never other players' hands.
 
 Deliberate simplifications (documented in the README): following a longer tractor doesn't require a
 "shorter tractor + pairs" combination; first deal with no declaration makes the human dealer at NT (real rules
