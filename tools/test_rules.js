@@ -106,6 +106,36 @@ const GUANDAN_TESTS = `
     const mv=aiMove(0);
     check('掼蛋: AI 用同花顺压 5 炸', mv && mv.desc.type==='straightflush', mv?mv.desc.type:'pass');
   }
+  // 顺子/连对/钢板边界: 2 与级牌不入连张, A 只作最大张(官方: 顺子最小 34567, 最大 10JQKA; 红桃百搭可代位)
+  {
+    // 级牌不入顺子/同花顺
+    const lv5=[C('C',3),C('D',4),C('S',5),C('H',6),C('C',7)];
+    check('掼蛋: 级牌不入顺子(打5 含黑桃5)', !evaluateSelection(lv5,5).some(d=>d.type==='straight'||d.type==='straightflush'), JSON.stringify(evaluateSelection(lv5,5)));
+    const sf5=[C('S',3),C('S',4),C('S',5),C('S',6),C('S',7)];
+    check('掼蛋: 级牌不入同花顺(打5 黑桃34567 不是炸弹)', !evaluateSelection(sf5,5).some(d=>d.type==='straightflush'||d.type==='straight'));
+    const wild=[C('C',3),C('D',4),C('H',5),C('S',6),C('C',7)];
+    check('掼蛋: 红桃百搭代位级牌槽仍成顺子(3467+红5)', evaluateSelection(wild,5).some(d=>d.type==='straight'&&d.value===7), JSON.stringify(evaluateSelection(wild,5)));
+    // 2 不入连张, A 只作最大张
+    check('掼蛋: 23456 不是顺子(2 不入)', !evaluateSelection([C('C',2),C('D',3),C('S',4),C('H',5),C('C',6)],7).some(d=>d.type==='straight'));
+    check('掼蛋: A2345 不是顺子(A 不作 1)', !evaluateSelection([C('C',14),C('D',2),C('S',3),C('H',4),C('C',5)],7).some(d=>d.type==='straight'));
+    check('掼蛋: 223344 不是三连对(2 不入)', !evaluateSelection([C('C',2),C('D',2),C('S',3),C('H',3),C('S',4),C('H',4)],7).some(d=>d.type==='tube'));
+    check('掼蛋: 222333 不是钢板(2 不入)', !evaluateSelection([C('C',2),C('D',2),C('H',2),C('S',3),C('C',3),C('D',3)],7).some(d=>d.type==='plate'));
+    check('掼蛋: AA2233 不是三连对(A 不作 1)', !evaluateSelection([C('C',14),C('D',14),C('S',2),C('H',2),C('S',3),C('H',3)],7).some(d=>d.type==='tube'));
+    // 级牌不入连对/钢板
+    check('掼蛋: 打5 含级牌对的 334455 不是三连对', !evaluateSelection([C('C',3),C('D',3),C('S',4),C('H',4),C('S',5),C('H',5)],5).some(d=>d.type==='tube'));
+    check('掼蛋: 打5 含级三条的 444555 不是钢板', !evaluateSelection([C('C',4),C('D',4),C('S',4),C('S',5),C('H',5),C('C',5)],5).some(d=>d.type==='plate'));
+    // 合法边界仍成立
+    check('掼蛋: 最小顺子 34567 合法', evaluateSelection([C('C',3),C('D',4),C('S',5),C('H',6),C('C',7)],2).some(d=>d.type==='straight'&&d.value===7));
+    check('掼蛋: 最大顺子 10JQKA 合法', evaluateSelection([C('C',10),C('D',11),C('S',12),C('H',13),C('C',14)],7).some(d=>d.type==='straight'&&d.value===14));
+    check('掼蛋: 最大三连对 QQKKAA 合法', evaluateSelection([C('C',12),C('D',12),C('S',13),C('H',13),C('C',14),C('D',14)],7).some(d=>d.type==='tube'&&d.value===14));
+    check('掼蛋: 最大钢板 KKKAAA 合法', evaluateSelection([C('C',13),C('D',13),C('S',13),C('H',14),C('C',14),C('D',14)],7).some(d=>d.type==='plate'&&d.value===14));
+    // AI 候选不再生成含级牌的连张
+    currentLevel=5; lastPlay=null; passed.clear(); finishedOrder=[];
+    players=[0,1,2,3].map(i=>({idx:i,hand:[],finished:false,lastShown:null}));
+    players[0].hand=[C('C',3),C('D',4),C('S',5),C('H',6),C('C',7),C('D',9),C('H',9)];
+    const bad=genMoves(players[0].hand,5).filter(m=>evaluateSelection(m,5).some(d=>d.type==='straight'||d.type==='tube'||d.type==='plate'||d.type==='straightflush')&&m.some(c=>!isWild(c,5)&&c.rank===5));
+    check('掼蛋: AI 候选不再含级牌连张', bad.length===0, bad.map(names).join(';'));
+  }
   // 双下进贡: 贡牌大的给头游
   {
     currentLevel=2;
@@ -190,6 +220,36 @@ const SHENGJI_TESTS = `
     check('升级: 有主时副级牌对+主级牌对仍是拖拉机', t4 && t4.type==='tractor');
     const t5=detectCombo([C('S',2),C('S',2),J('S'),J('S')]);
     check('升级: 有主时主级牌对+小王对仍是拖拉机', t5 && t5.type==='tractor');
+  }
+  // 副级牌配对: 三张副级牌两两等大可跨花色配对(有主); 无主时所有级牌两两配对
+  {
+    setTrump(2,'S');
+    const mp=detectCombo([C('H',2),C('C',2)]);
+    check('升级: 有主时混色副级牌配成对子', mp && mp.type==='pair', JSON.stringify(mp));
+    check('升级: 有主时主级牌与副级牌不配对', !detectCombo([C('S',2),C('H',2)]));
+    const tr=detectCombo([C('H',2),C('C',2),C('S',2),C('S',2)]);
+    check('升级: 混色副级对+主级对是拖拉机', tr && tr.type==='tractor' && tr.size===4, JSON.stringify(tr));
+    // 跟主牌对: 持混色副级对必须跟对, 不能拆成单张
+    const lead=detectCombo([C('S',3),C('S',3)]);
+    const h=[C('H',2),C('C',2),C('S',7),C('S',8)];
+    check('升级: 持混色副级对时拆开跟主对不合法', !validateFollow([h[0],h[2]],h,lead).ok, JSON.stringify(validateFollow([h[0],h[2]],h,lead)));
+    check('升级: 用混色副级对跟主对合法', validateFollow([h[0],h[1]],h,lead).ok);
+    check('升级: countPairs 数得到混色副级对', countPairs(h,'T')===1, 'countPairs='+countPairs(h,'T'));
+    const ff=forcedFollow(h,lead);
+    check('升级: 兜底跟牌会出混色副级对', ff.length===2 && detectCombo(ff) && detectCombo(ff).type==='pair', names(ff));
+    // 抠底倍率: 最后一墩是混色副级对, 底分按对子 ×4
+    setTrump(5,'S');
+    declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; gameOver=false;
+    teamPoints=[0,60]; kitty=[C('H',10),C('D',10)];
+    lastTrickInfo={winner:1,combo:detectCombo([C('H',5),C('C',5)])};
+    endDeal();
+    check('升级: 抠底混色副级对按 ×4 计(60+20×4=140, 升 1 级)', teamLevels[1]===3 && declarerTeam===1, 'teamLevels='+teamLevels+' declarerTeam='+declarerTeam);
+    // 无主: 任意两张级牌配对, 混色级牌对+小王对仍是拖拉机
+    setTrump(2,'NT');
+    const nt=detectCombo([C('H',2),C('C',2)]);
+    check('升级: 无主时混色级牌配成对子', nt && nt.type==='pair', JSON.stringify(nt));
+    const ntT=detectCombo([C('H',2),C('C',2),J('S'),J('S')]);
+    check('升级: 无主时混色级牌对+小王对是拖拉机', ntT && ntT.type==='tractor', JSON.stringify(ntT));
   }
   // 跟拖拉机: 手里有同门拖拉机就必须出拖拉机
   {

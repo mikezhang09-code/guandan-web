@@ -242,16 +242,18 @@ function tryNOAK(rest,wc,level){          // n 张同点 (含百搭填充)
   if(rest.some(c=>c.rank!==r)) return null;
   return {value: r===level?15:r, n:rest.length+wc};
 }
-function seqValue(rest,wc,g,nr){           // 连张: g=每点张数, nr=连续点数个数
+function seqValue(rest,wc,g,nr,level){       // 连张: g=每点张数, nr=连续点数个数
   if(rest.length+wc !== g*nr) return null;
   if(rest.some(c=>c.joker)) return null;
+  // 官方规则: 2 不入顺子/连对/钢板(最小 34567), A 只能作最大张(最大 10JQKA),
+  // 级牌不入连张 —— 非百搭的级牌按自然点数参与是非法的(红桃百搭可以代位级牌槽, 走 wc 填充)。
+  if(level && rest.some(c=>c.rank===level)) return null;
   const cnt={}; rest.forEach(c=>cnt[c.rank]=(cnt[c.rank]||0)+1);
   let best=null;
-  for(let start=1; start<=15-nr; start++){
+  for(let start=3; start<=15-nr; start++){
     let ok=true, inWin=0;
     for(let i=0;i<nr;i++){
-      let r=start+i; let ar=(r===1)?14:r;
-      let h=cnt[ar]||0;
+      let h=cnt[start+i]||0;
       if(h>g){ok=false;break;}
       inWin+=h;
     }
@@ -290,13 +292,13 @@ function tryFullHouse(sel,level){          // 三带二
 }
 function seqOnSel(sel,level,g,nr){
   const rest=sel.filter(c=>!isWild(c,level)), wc=sel.length-rest.length;
-  return seqValue(rest,wc,g,nr);
+  return seqValue(rest,wc,g,nr,level);
 }
 function tryStraightFlush(sel,level){
   const rest=sel.filter(c=>!isWild(c,level)), wc=sel.length-rest.length;
   if(rest.some(c=>c.joker)) return null;
   if(new Set(rest.map(c=>c.suit)).size>1) return null;
-  return seqValue(rest,wc,1,5);
+  return seqValue(rest,wc,1,5,level);
 }
 
 // 返回该组牌可表达的所有合法牌型
@@ -400,13 +402,14 @@ function genMoves(hand,level){
   if(W>=2) for(const t of triples)                                // 三张 + 一对百搭(当级牌对)
     if(t.w===0 && t.rank!==level) push([...t.cards, ...wilds.slice(0,2)]);
 
-  // 连张: 顺子 / 三连对(木板) / 钢板。缺的点数用百搭顶上
+  // 连张: 顺子 / 三连对(木板) / 钢板。缺的点数用百搭顶上。
+  // 与 seqValue 同一口径: 窗口从 3 起(2 不入、A 只作最大张), 级牌不入连张(百搭可代位)。
   const run=(g,nr,suit)=>{
-    for(let st=1; st<=15-nr; st++){
+    for(let st=3; st<=15-nr; st++){
       const sel=[]; let need=0;
       for(let i=0;i<nr;i++){
-        const r=st+i, ar=(r===1)?14:r;
-        const cs=(byRank[ar]||[]).filter(c=>!suit||c.suit===suit);
+        const r=st+i;
+        const cs=(byRank[r]||[]).filter(c=>c.rank!==level&&(!suit||c.suit===suit));
         const take=Math.min(g,cs.length);
         for(let k=0;k<take;k++) sel.push(cs[k]);
         need+=g-take;
@@ -682,23 +685,22 @@ function baseUnits(c){
     else if(v>=4) b++; else if(v===1) s++; else if(v===2) p++; else t++; }
   return s+p+t-Math.min(t,p)+b;                             // 三张各带走一个对子
 }
-function shapeUnits(c){
-  const key=c.join(','); const hit=_unitMemo.get(key); if(hit!==undefined) return hit;
+function shapeUnits(c,blocked){
+  const key=blocked+':'+c.join(','); const hit=_unitMemo.get(key); if(hit!==undefined) return hit;
   if(_unitMemo.size>300000) _unitMemo.clear();
   let best=baseUnits(c);
-  const at=r=>r===1?14:r;                                   // A 可当 1 用在 A2345
   const tryRun=(g,nr,lo,hi)=>{
-    for(let st=1; st<=15-nr; st++){
-      let ok=true; for(let i=0;i<nr;i++){ const v=c[at(st+i)]; if(v<lo||v>hi){ ok=false; break; } }
-      if(!ok) continue;                                     // 不拆炸弹(张数 ≥4 的点数不参与连张)
-      const d=c.slice(); for(let i=0;i<nr;i++) d[at(st+i)]-=g;
-      const u=1+shapeUnits(d); if(u<best) best=u;
+    for(let st=3; st<=15-nr; st++){                          // 与 seqValue 同口径: 最小 34567, 2 不入, A 只作最大张
+      let ok=true; for(let i=0;i<nr;i++){ const r=st+i; const v=r===blocked?0:c[r]; if(v<lo||v>hi){ ok=false; break; } }
+      if(!ok) continue;                                     // 不拆炸弹(张数 ≥4 的点数不参与连张); 级牌不入连张
+      const d=c.slice(); for(let i=0;i<nr;i++) d[st+i]-=g;
+      const u=1+shapeUnits(d,blocked); if(u<best) best=u;
     }
   };
   tryRun(1,5,1,3); tryRun(2,3,2,3); tryRun(3,2,3,3);        // 顺子 / 三连对 / 钢板
   _unitMemo.set(key,best); return best;
 }
-function handUnits(cards,lvl){ const {c,w}=shapeCounts(cards,lvl); return Math.max(0, shapeUnits(c)-(w?1:0)); }
+function handUnits(cards,lvl){ const {c,w}=shapeCounts(cards,lvl); return Math.max(0, shapeUnits(c,lvl)-(w?1:0)); }
 function unitsAfter(cards,hand,lvl){ const ids=new Set(cards.map(c=>c.id)); return handUnits(hand.filter(c=>!ids.has(c.id)),lvl); }
 
 /* AI 可调参数。tools/tune_ai.js 会用对打自动调这些数, --apply 时只改写下面这一行(必须保持单行 JSON)。

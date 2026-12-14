@@ -267,8 +267,24 @@ function rankText(c){ if(c.joker) return c.joker==='B'?'大':'小';
 
 /* ===== 牌型识别 ===== */
 // "同一张牌"的身份: 对子/连对都按它分组。大小王只能靠 joker 区分(rank 是 null, 光用 suit+rank 会撞)。
-function comboKey(c){ return c.joker ? 'J'+c.joker : c.suit+'_'+c.rank; }
-function sameCard(a,b){ return a.joker?a.joker===b.joker : (!b.joker&&a.rank===b.rank&&a.suit===b.suit); }
+// 级牌的配对身份: 主流规则里副级牌两两等大、可跨花色配对(有主时三张副级牌任取两张成对, 主级牌单独一档);
+// 无主时所有级牌等大、任意两张可配对。大小体系(tval/tractorVal)早已把副级牌记成同一档, 这里同步配对口径。
+function comboKey(c){
+  if(c.joker) return 'J'+c.joker;
+  if(c.rank===level){
+    if(!trumpSuit || trumpSuit==='NT') return 'LV_NT';
+    return c.suit===trumpSuit ? c.suit+'_'+c.rank : 'LV_OFF';
+  }
+  return c.suit+'_'+c.rank;
+}
+function sameCard(a,b){
+  if(a.joker||b.joker) return !!(a.joker&&b.joker&&a.joker===b.joker);
+  if(a.rank===level&&b.rank===level){
+    if(!trumpSuit || trumpSuit==='NT') return true;          // 无主: 任意两张级牌可配对
+    return (a.suit===trumpSuit)===(b.suit===trumpSuit);      // 有主: 副级牌互为对子, 但主级牌只与主级牌配
+  }
+  return a.rank===b.rank&&a.suit===b.suit;
+}
 function detectCombo(cards){
   if(!cards.length) return null;
   const g=effSuit(cards[0]); if(cards.some(c=>effSuit(c)!==g)) return null;
@@ -297,8 +313,7 @@ function asTractor(cards,g){
   if(cards.some(c=>effSuit(c)!==g)) return null;
   const byKey={};
   cards.forEach(c=>{
-    const k = c.joker ? c.joker : (c.suit + '_' + c.rank);
-    (byKey[k] = byKey[k] || []).push(c);
+    (byKey[comboKey(c)] = byKey[comboKey(c)] || []).push(c);   // 与 comboKey 同口径(含副级牌跨花色配对)
   });
   const ranks=[];
   for(const k in byKey){
@@ -1168,14 +1183,15 @@ function aiFollow(seat){
   const beats=cards=>{ const c=detectCombo(cards); if(!c||c.type!==lead.type||c.size!==lead.size) return false;
     if(c.group==='T'&&best.combo.group!=='T') return true;
     return c.group===best.combo.group && c.topVal>best.combo.topVal; };
-  // 对手正赢牌时，从"能压过当前最大牌"的候选里挑真正稳的一手：打出后，后面还没出牌的对手也大不过(全信息)。
+  // 对手正赢牌时，从"能压过当前最大牌"的候选里挑真正稳的一手：打出后，后面还没出牌的对手也大不过
+  // (用未见牌池推断, 不读对手手牌)。
   // 优先挑刚好够用的最小一手；如果每一手都稳不住(后面对手能反超)，返回 null——不该为了赢不了的墩硬搭一张
   // 更值钱的牌，那样墩和牌一起丢，不如留着，交给下面的兜底逻辑去垫最小/最不值钱的。
   const safestBeat=cands=>{ for(const cand of cands){ if(!remainingOppCanBeat(detectCombo(cand),seat)) return cand; } return null; };
   const trickPts=trick.reduce((s,t)=>s+t.cards.reduce((s2,c)=>s2+pts(c),0),0);
 
-  // 队友赢牌时，是否需要垫分？直接读还没出牌的对手手里到底有没有能大过队友的牌(全信息, 不是猜)，
-  // 而不是只用"是不是最后一家"/"是不是王牌"这种粗糙代理去判断 —— 那样会漏掉很多其实已经稳了的情况，
+  // 队友赢牌时，是否需要垫分？用"还没出牌的对手可能拿到的未见牌池"判断有没有能大过队友的牌
+  // (不读对手手牌)，而不是只用"是不是最后一家"/"是不是王牌"这种粗糙代理去判断 —— 那样会漏掉很多其实已经稳了的情况，
   // 比如对方主牌已经出光了，却因为还没轮到最后一家就白白不敢垫分。
   const isLastPlayer = (turnPos === 3);
   const P=aiParamsS;
