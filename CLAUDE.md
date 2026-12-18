@@ -103,7 +103,8 @@ Game-specific mechanics worth knowing before touching logic:
   `autoReturn`) after each deal, based on the previous deal's finishing order; on a double-down the larger
   tribute card goes to the first finisher. `evaluateSelection` returns every reading of a selection — a
   5-card same-suit run is returned **only** as `straightflush` (a bomb), never also as `straight`.
-  Runs (顺子/三连对/钢板/同花顺) span 3..A only — 2s, jokers and level cards are never adjacent
+  Five-card runs (顺子/同花顺) span 2..A; three-pair and steel-plate runs span 3..A — jokers and
+  level cards are never adjacent
   members (the hearts wild may still stand in for a missing rank, including the level slot).
   `aiMove` scores candidates by `unitsAfter` (`handUnits`/`shapeUnits`: the fewest plays the remaining
   hand decomposes into, memoized on rank counts); this is the main source of its strength.

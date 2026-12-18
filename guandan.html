@@ -246,12 +246,14 @@ function tryNOAK(rest,wc,level){          // n 张同点 (含百搭填充)
 function seqValue(rest,wc,g,nr,level){       // 连张: g=每点张数, nr=连续点数个数
   if(rest.length+wc !== g*nr) return null;
   if(rest.some(c=>c.joker)) return null;
-  // 官方规则: 2 不入顺子/连对/钢板(最小 34567), A 只能作最大张(最大 10JQKA),
-  // 级牌不入连张 —— 非百搭的级牌按自然点数参与是非法的(红桃百搭可以代位级牌槽, 走 wc 填充)。
+  // 竞技规则: 五张单牌顺子最小 23456，三连对/钢板仍分别从 334455/333444 起；
+  // A 只能作最大张(最大 10JQKA)，级牌不入连张 —— 非百搭的级牌按自然点数参与
+  // 是非法的(红桃百搭可以代位级牌槽, 走 wc 填充)。
   if(level && rest.some(c=>c.rank===level)) return null;
   const cnt={}; rest.forEach(c=>cnt[c.rank]=(cnt[c.rank]||0)+1);
   let best=null;
-  for(let start=3; start<=15-nr; start++){
+  const minStart=(g===1&&nr===5)?2:3;
+  for(let start=minStart; start<=15-nr; start++){
     let ok=true, inWin=0;
     for(let i=0;i<nr;i++){
       let h=cnt[start+i]||0;
@@ -404,9 +406,11 @@ function genMoves(hand,level){
     if(t.w===0 && t.rank!==level) push([...t.cards, ...wilds.slice(0,2)]);
 
   // 连张: 顺子 / 三连对(木板) / 钢板。缺的点数用百搭顶上。
-  // 与 seqValue 同一口径: 窗口从 3 起(2 不入、A 只作最大张), 级牌不入连张(百搭可代位)。
+  // 与 seqValue 同一口径: 五张单牌窗口从 2 起，三连对/钢板从 3 起，A 只作最大张，
+  // 级牌不入连张(百搭可代位)。
   const run=(g,nr,suit)=>{
-    for(let st=3; st<=15-nr; st++){
+    const minStart=(g===1&&nr===5)?2:3;
+    for(let st=minStart; st<=15-nr; st++){
       const sel=[]; let need=0;
       for(let i=0;i<nr;i++){
         const r=st+i;
@@ -725,7 +729,8 @@ function shapeUnits(c,blocked){
   if(_unitMemo.size>300000) _unitMemo.clear();
   let best=baseUnits(c);
   const tryRun=(g,nr,lo,hi)=>{
-    for(let st=3; st<=15-nr; st++){                          // 与 seqValue 同口径: 最小 34567, 2 不入, A 只作最大张
+    const minStart=(g===1&&nr===5)?2:3;
+    for(let st=minStart; st<=15-nr; st++){                    // 与 seqValue 同口径: 顺子最小 23456, A 只作最大张
       let ok=true; for(let i=0;i<nr;i++){ const r=st+i; const v=r===blocked?0:c[r]; if(v<lo||v>hi){ ok=false; break; } }
       if(!ok) continue;                                     // 不拆炸弹(张数 ≥4 的点数不参与连张); 级牌不入连张
       const d=c.slice(); for(let i=0;i<nr;i++) d[st+i]-=g;

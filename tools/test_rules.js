@@ -106,7 +106,8 @@ const GUANDAN_TESTS = `
     const mv=aiMove(0);
     check('掼蛋: AI 用同花顺压 5 炸', mv && mv.desc.type==='straightflush', mv?mv.desc.type:'pass');
   }
-  // 顺子/连对/钢板边界: 2 与级牌不入连张, A 只作最大张(官方: 顺子最小 34567, 最大 10JQKA; 红桃百搭可代位)
+  // 竞技规则边界: 2 可进入五张单牌顺子(最小 23456)，但不进入三连对/钢板；
+  // A 只作最大张(最大 10JQKA; 红桃百搭可代位)
   {
     // 级牌不入顺子/同花顺
     const lv5=[C('C',3),C('D',4),C('S',5),C('H',6),C('C',7)];
@@ -115,8 +116,8 @@ const GUANDAN_TESTS = `
     check('掼蛋: 级牌不入同花顺(打5 黑桃34567 不是炸弹)', !evaluateSelection(sf5,5).some(d=>d.type==='straightflush'||d.type==='straight'));
     const wild=[C('C',3),C('D',4),C('H',5),C('S',6),C('C',7)];
     check('掼蛋: 红桃百搭代位级牌槽仍成顺子(3467+红5)', evaluateSelection(wild,5).some(d=>d.type==='straight'&&d.value===7), JSON.stringify(evaluateSelection(wild,5)));
-    // 2 不入连张, A 只作最大张
-    check('掼蛋: 23456 不是顺子(2 不入)', !evaluateSelection([C('C',2),C('D',3),C('S',4),C('H',5),C('C',6)],7).some(d=>d.type==='straight'));
+    // 2 可进入五张单牌顺子, A 只作最大张
+    check('掼蛋: 最小顺子 23456 合法', evaluateSelection([C('C',2),C('D',3),C('S',4),C('H',5),C('C',6)],7).some(d=>d.type==='straight'&&d.value===6));
     check('掼蛋: A2345 不是顺子(A 不作 1)', !evaluateSelection([C('C',14),C('D',2),C('S',3),C('H',4),C('C',5)],7).some(d=>d.type==='straight'));
     check('掼蛋: 223344 不是三连对(2 不入)', !evaluateSelection([C('C',2),C('D',2),C('S',3),C('H',3),C('S',4),C('H',4)],7).some(d=>d.type==='tube'));
     check('掼蛋: 222333 不是钢板(2 不入)', !evaluateSelection([C('C',2),C('D',2),C('H',2),C('S',3),C('C',3),C('D',3)],7).some(d=>d.type==='plate'));
