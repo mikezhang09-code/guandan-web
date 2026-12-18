@@ -48,7 +48,7 @@
     </a>
   </div>
   <div class="cg-foot">
-    <div>第一次玩？先看 <a href="help.html#guandan">掼蛋规则</a> 或 <a href="help.html#shengji">升级规则</a></div>
+    <div>第一次玩？先 <a href="practice.html">练习四个关键决定</a>，再看 <a href="help.html#guandan">掼蛋规则</a> 或 <a href="help.html#shengji">升级规则</a></div>
     <div style="margin-top:8px">
       <button class="segBtn" id="resetGd" type="button">掼蛋重新开始</button>
       <button class="segBtn" id="resetSj" type="button">升级重新开始</button>
@@ -95,13 +95,15 @@
   function syncContinue(){
     try{
       var g=JSON.parse(localStorage.getItem('guandan_match_v1')||'null');
-      document.getElementById('contGd').textContent = g&&g.teamLevels
-        ? '继续对局：你方 '+lvlName(g.teamLevels[0])+' 对对方 '+lvlName(g.teamLevels[1]) : '';
+      var ga=localStorage.getItem('guandan_active_v1');
+      document.getElementById('contGd').textContent = ga ? '继续当前牌局（刷新前的牌面）' : (g&&g.teamLevels
+        ? '继续整场：你方 '+lvlName(g.teamLevels[0])+' 对对方 '+lvlName(g.teamLevels[1]) : '');
     }catch(e){}
     try{
       var s=JSON.parse(localStorage.getItem('shengji_match_v1')||'null');
-      document.getElementById('contSj').textContent = s&&s.teamLevels
-        ? '继续对局：你方 '+lvlName(s.teamLevels[0])+' 对对方 '+lvlName(s.teamLevels[1]) : '';
+      var sa=localStorage.getItem('shengji_active_v1');
+      document.getElementById('contSj').textContent = sa ? '继续当前牌局（刷新前的牌面）' : (s&&s.teamLevels
+        ? '继续整场：你方 '+lvlName(s.teamLevels[0])+' 对对方 '+lvlName(s.teamLevels[1]) : '');
     }catch(e){}
   }
   document.getElementById('resetGd').onclick=function(){ if(!localStorage.getItem('guandan_match_v1')) return; if(!confirm('清空掼蛋的整场进度，从 2 级重新开始？')) return; localStorage.removeItem('guandan_match_v1'); syncContinue(); };

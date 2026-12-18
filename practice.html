@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-game="home">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>扑克牌桌 · 练习</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="theme.css">
+<style>
+  #practice { width:min(680px,100%); margin:0 auto; padding:10px 18px 28px; }
+  .practice-head { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .practice-head h1 { flex:1; margin:0; font-family:var(--font-display); font-size:24px; }
+  .practice-tabs { display:flex; gap:8px; margin-bottom:12px; }
+  .practice-tabs button.active { background:var(--accent); color:var(--turn-ink); }
+  .lesson { display:none; }
+  .lesson.active { display:block; }
+  .lesson-card { background:var(--panel); border:1px solid var(--panel-edge); border-radius:18px; padding:18px; margin:12px 0; }
+  .lesson-card h2 { margin:0 0 6px; font-family:var(--font-display); font-size:18px; }
+  .lesson-card p { color:var(--sub); font-size:13px; line-height:1.65; margin:6px 0 14px; }
+  .table-note { text-align:center; color:var(--sub); font-size:12px; margin:6px 0; }
+  .practice-hand { display:flex; justify-content:center; flex-wrap:wrap; gap:7px; margin:14px 0; }
+  .practice-card { width:48px; height:68px; padding:5px 0 0 6px; cursor:pointer; }
+  .practice-card.selected { transform:translateY(-8px); box-shadow:0 0 0 2px var(--accent), 0 8px 16px var(--accent-soft); }
+  .practice-card.locked { cursor:default; }
+  .choice-row { display:flex; justify-content:center; flex-wrap:wrap; gap:8px; }
+  .feedback { min-height:24px; margin-top:12px; padding:8px 10px; border-radius:9px; text-align:center; font-size:12px; line-height:1.5; }
+  .feedback.good { color:var(--accent); background:var(--accent-soft); }
+  .feedback.warn { color:var(--card-red); background:rgba(229,72,77,.1); }
+  .progress { color:var(--sub); font-size:11px; text-align:center; }
+  .back-link { color:var(--accent); text-decoration:none; font-size:12px; }
+</style>
+</head>
+<body>
+<div id="board">
+  <div id="practice">
+    <div class="practice-head"><a class="cg-icon-btn" href="index.html" aria-label="返回">‹</a><h1>四个关键决定</h1><button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题">毡</button></div>
+    <p class="table-note">每题只有一个最适合当前局面的答案。点选后看原因，再进入下一题。</p>
+    <div class="practice-tabs"><button id="tab-g" type="button">掼蛋</button><button id="tab-s" type="button">升级 · 拖拉机</button></div>
+
+    <section class="lesson" id="guandan">
+      <div class="lesson-card" data-answer="play">
+        <div class="progress">掼蛋 · 1 / 2</div><h2>同型才能压</h2>
+        <p>上家出了 <b>一对 5</b>。你的手里有一对 7 和一张 A，应该怎么做？</p>
+        <div class="practice-hand"><div class="card practice-card red"><div class="r">5</div><div class="s">♥</div></div><div class="card practice-card red"><div class="r">5</div><div class="s">♦</div></div></div>
+        <div class="choice-row"><button data-choice="play">出一对 7</button><button class="ghost" data-choice="single">出一张 A</button><button class="ghost" data-choice="pass">不出</button></div><div class="feedback"></div>
+      </div>
+      <div class="lesson-card" data-answer="pass">
+        <div class="progress">掼蛋 · 2 / 2</div><h2>让队友保留牌权</h2>
+        <p>你的队友已经用一对 K 压住牌面，右家还没有出牌。你手里有一对 A，但右家还剩 12 张牌。通常应该怎么做？</p>
+        <div class="choice-row"><button data-choice="pass">不出，让队友继续</button><button class="ghost" data-choice="play">用一对 A 再压</button></div><div class="feedback"></div>
+      </div>
+    </section>
+
+    <section class="lesson" id="shengji">
+      <div class="lesson-card" data-answer="follow">
+        <div class="progress">升级 · 1 / 2</div><h2>有对子就要跟对子</h2>
+        <p>上家领出红桃 8、红桃 8。你手里有红桃 9、红桃 9，还有一张黑桃 A。应该怎么跟？</p>
+        <div class="practice-hand"><div class="card practice-card red"><div class="r">8</div><div class="s">♥</div></div><div class="card practice-card red"><div class="r">8</div><div class="s">♥</div></div></div>
+        <div class="choice-row"><button data-choice="follow">跟一对红桃 9</button><button class="ghost" data-choice="single">跟一张红桃 9 + 黑桃 A</button><button class="ghost" data-choice="trump">用主牌将吃</button></div><div class="feedback"></div>
+      </div>
+      <div class="lesson-card" data-answer="bury">
+        <div class="progress">升级 · 2 / 2</div><h2>底牌优先埋低张</h2>
+        <p>你拿到底牌后要埋 8 张。当前选择里有一张 10 分牌、一张主牌和一张孤单的 3。优先埋哪张？</p>
+        <div class="practice-hand"><button class="card practice-card red locked"><div class="r">10</div><div class="s">♦</div></button><button class="card practice-card locked"><div class="r">A</div><div class="s">♠</div></button><button class="card practice-card" id="bury-three"><div class="r">3</div><div class="s">♣</div></button></div>
+        <div class="choice-row"><button data-choice="bury">埋孤单的 3</button><button class="ghost" data-choice="keep">埋 10 分牌</button><button class="ghost" data-choice="keep">埋主牌 A</button></div><div class="feedback"></div>
+      </div>
+    </section>
+    <p class="table-note"><a class="back-link" href="index.html">回到牌桌选择</a></p>
+  </div>
+</div>
+<script>
+  const tabs={g:document.getElementById('tab-g'),s:document.getElementById('tab-s')};
+  const lessons={g:document.getElementById('guandan'),s:document.getElementById('shengji')};
+  function showGame(game){ Object.keys(lessons).forEach(k=>lessons[k].classList.toggle('active',k===game)); Object.keys(tabs).forEach(k=>tabs[k].classList.toggle('active',k===game)); try{history.replaceState(null,'','#'+(game==='g'?'guandan':'shengji'));}catch(e){} }
+  function answer(card,choice){
+    const feedback=card.querySelector('.feedback'); const good=choice===card.dataset.answer;
+    feedback.className='feedback '+(good?'good':'warn');
+    feedback.textContent=good
+      ? (choice==='play'?'正确：掼蛋跟牌要同型且更大。':choice==='pass'?'正确：队友已经拿到牌权，先不要抢走。':choice==='follow'?'正确：有同门对子时必须完整跟对子。':'正确：孤单低张通常最适合埋底，保留分牌、主牌和组合。')
+      : (card.dataset.answer==='pass'?'先让队友保留牌权，除非右家马上可能一手走完。':card.dataset.answer==='follow'?'不能拆开对子跟牌；先满足花色和牌型。':card.dataset.answer==='bury'?'10 分牌、主牌和组合牌都更有价值，孤单低张更适合埋掉。':'单张不能压对子，选择同型且更大的对子。');
+    card.querySelectorAll('[data-choice]').forEach(b=>b.classList.toggle('active',b.dataset.choice===choice));
+  }
+  document.querySelectorAll('.lesson-card').forEach(card=>card.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>answer(card,b.dataset.choice)));
+  tabs.g.onclick=()=>showGame('g'); tabs.s.onclick=()=>showGame('s');
+  const initial=location.hash==='#shengji'?'s':'g'; showGame(initial);
+  const theme=document.getElementById('theme-toggle');
+  function syncTheme(){ theme.textContent=Theme.get()==='A'?'毡':'墨'; }
+  theme.onclick=()=>{Theme.toggle();syncTheme();}; syncTheme();
+</script>
+</body>
+</html>

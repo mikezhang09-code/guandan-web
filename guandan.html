@@ -72,6 +72,7 @@
 </div>
 
 <script src="gamelog.js"></script>
+<script src="game-ui.js"></script>
 <script src="sfx.js"></script>
 <script src="voices.js"></script>
 <script>
@@ -432,15 +433,40 @@ let selected=new Set();
 let prevOrder=null;                          // 上一局名次(idx数组)，决定进贡
 let pendingReturns=[], retIndex=0, returnMode=null, tributeLead=0, tributeMsgs=[];
 let playedCardsG=[];
+let recentTricksG=[];
 let GLOG=null;                 // 本局记录(只在内存里, 给「这手不对」导出用)
 const cc=c=>c.joker?'J'+c.joker:c.suit+c.rank; // 本局已打出的牌(公开信息), 只用于记牌计数
 const MATCH_KEY='guandan_match_v1';
+const ACTIVE_KEY='guandan_active_v1';
 const SPEED_KEY='game_speed';
 let speedMode=(()=>{ try{ const v=localStorage.getItem(SPEED_KEY); return (v==='slow'||v==='fast')?v:'normal'; }catch(e){ return 'normal'; } })();
 function speedMul(){ return speedMode==='slow'?1.7:(speedMode==='fast'?0.45:1); }
 function speedLabel(){ return speedMode==='slow'?'慢':(speedMode==='fast'?'快':'正常'); }
 function saveMatch(){
   try{ localStorage.setItem(MATCH_KEY, JSON.stringify({teamLevels:teamLevels,aFails:aFails,currentLevel:currentLevel,prevOrder:prevOrder})); }catch(e){}
+}
+function saveActiveG(){
+  if(!players.length) return;
+  try{
+    localStorage.setItem(ACTIVE_KEY, JSON.stringify({v:1, teamLevels, aFails, currentLevel, prevOrder,
+      players:players.map(p=>({idx:p.idx,hand:p.hand,lastShown:Array.isArray(p.lastShown)?p.lastShown:p.lastShown})),
+      currentPlayer, lastPlay, passed:[...passed], finishedOrder:finishedOrder.map(p=>p.idx), selected:[...selected],
+      pendingReturns, retIndex, returnMode, tributeLead, tributeMsgs, playedCardsG, recentTricksG, GLOG}));
+  }catch(e){}
+}
+function loadActiveG(){
+  try{
+    const s=JSON.parse(localStorage.getItem(ACTIVE_KEY)||'null');
+    if(!s||s.v!==1||!Array.isArray(s.players)||s.players.length!==4) return false;
+    teamLevels=s.teamLevels; aFails=s.aFails; currentLevel=s.currentLevel; prevOrder=s.prevOrder||null;
+    players=s.players.map(p=>({idx:p.idx,hand:p.hand||[],finished:!!(s.finishedOrder||[]).includes(p.idx),lastShown:p.lastShown||null}));
+    currentPlayer=s.currentPlayer|0; lastPlay=s.lastPlay||null; passed=new Set(s.passed||[]);
+    finishedOrder=(s.finishedOrder||[]).map(i=>players[i]).filter(Boolean); selected=new Set(s.selected||[]);
+    pendingReturns=s.pendingReturns||[]; retIndex=s.retIndex|0; returnMode=s.returnMode||null;
+    tributeLead=s.tributeLead|0; tributeMsgs=s.tributeMsgs||[]; playedCardsG=s.playedCardsG||[]; recentTricksG=s.recentTricksG||[]; GLOG=s.GLOG||null;
+    const all=players.flatMap(p=>p.hand).concat(lastPlay&&lastPlay.cards||[]); uid=Math.max(-1,...all.map(c=>c.id||-1))+1;
+    return true;
+  }catch(e){ return false; }
 }
 function loadMatch(){
   try{
@@ -455,7 +481,8 @@ function loadMatch(){
 // 本局打的是哪一队的级: 级牌跟随上一局头游方; 首局(没有上一局)两队都从 2 打起, 返回 null
 function levelOwnerG(){ return prevOrder && prevOrder.length ? team(prevOrder[0]) : null; }
 function levelOwnerText(){ const o=levelOwnerG(); return o===null ? '首局' : (o===0?'你方':'对方')+'的级'; }
-function clearMatch(){ try{ localStorage.removeItem(MATCH_KEY); }catch(e){} }
+function clearActiveG(){ try{ localStorage.removeItem(ACTIVE_KEY); }catch(e){} }
+function clearMatch(){ try{ localStorage.removeItem(MATCH_KEY); clearActiveG(); }catch(e){} }
 function levelLadderHtml(){
   const names=[]; for(let v=2;v<=14;v++) names.push(valueName(v));
   return '<div class="cg-ladder">'+names.map(function(n,v){
@@ -473,13 +500,18 @@ function newGame(fresh){
   else{
     gameOver=false;
     if(!loadMatch()){ teamLevels=[2,2]; currentLevel=2; aFails=[0,0]; prevOrder=null; }
+    if(loadActiveG()){
+      renderAll(); updateButtons();
+      if(returnMode||currentPlayer===0) return;
+      step(); return;
+    }
   }
   startDeal();
 }
 function showQuickStart(){
   if(localStorage.getItem('guandan_quickstart_seen')==='true') return false;
   showOverlay('第一次玩掼蛋？',
-    '你和对家是一队。点牌选中，再按「出牌」。<br>不确定时按「提示」；如果队友已经压住这一墩，通常按「不出」。',
+    '<b>目标：</b>你和对家先一起拿到头游、二游，或至少先把牌出完。<br><br>你和对家是一队。点牌选中，再按「出牌」；别人出牌后，要出同样牌型且更大的牌，或者「不出」。<br><br>不确定时按「提示」：它会选牌并说明原因。如果队友已经压住这一墩，通常把机会让给队友。<br><br><a href="practice.html#guandan" target="_blank" rel="noopener">先练习两个关键决定 →</a>',
     ()=>{ localStorage.setItem('guandan_quickstart_seen','true'); step(); }, '知道了，开始');
   return true;
 }
@@ -489,12 +521,12 @@ function startDeal(){
   players=[0,1,2,3].map(i=>({idx:i,hand:[],finished:false,lastShown:null}));
   deck.forEach((c,i)=>players[i%4].hand.push(c));
   players.forEach(p=>sortHand(p.hand));
-  lastPlay=null; passed.clear(); finishedOrder=[]; selected.clear(); playedCardsG=[];
+  lastPlay=null; passed.clear(); finishedOrder=[]; selected.clear(); playedCardsG=[]; recentTricksG=[];
   returnMode=null; pendingReturns=[]; retIndex=0; tributeMsgs=[];
   GLOG={game:'guandan', startedAt:new Date().toISOString(), level:currentLevel, prevOrder, dealt:players.map(p=>p.hand.map(cc)), moves:[]};
   log('新一局开始，打 '+valueName(currentLevel)+'（'+levelOwnerText()+'）');
   if(!prevOrder){
-    currentPlayer=Math.floor(Math.random()*4); glogStartPlay(currentPlayer); log('首局由 '+NAMES[currentPlayer]+' 先出'); renderAll();
+    currentPlayer=Math.floor(Math.random()*4); glogStartPlay(currentPlayer); saveActiveG(); log('首局由 '+NAMES[currentPlayer]+' 先出'); renderAll();
     if(!showQuickStart()) step();
   }   // 首局无进贡, 随机先出
   else runTribute();
@@ -539,6 +571,7 @@ function processReturns(){
     const pr=pendingReturns[retIndex];
     if(pr.receiver===0){                                     // 轮到你还贡
       returnMode=pr; renderAll(); updateButtons();
+      saveActiveG();
       toast(`请选一张不大于 10 的牌，还贡给 ${NAMES[pr.payer]}`,'info',3200);
       Sound.speak("请还贡", 0);
       return;
@@ -571,7 +604,7 @@ function finalizeTribute(){
 function finishTribute(leader){
   glogStartPlay(leader);
   lastPlay=null; passed.clear(); players.forEach(p=>p.lastShown=null);
-  currentPlayer=leader; renderAll(); step();
+  currentPlayer=leader; saveActiveG(); renderAll(); step();
 }
 function showTributeInfo(lines,cb){ showOverlay('进贡 · 还贡', lines.join('<br>')||'无', cb, '开始出牌'); }
 let sortMode='rank';                         // 'rank' 按大小 | 'suit' 按花色分堆
@@ -608,6 +641,8 @@ function afterAction(){
     const others=players.filter(p=>!p.finished && p.idx!==lastPlay.player);
     if(others.every(p=>passed.has(p.idx))){
       let leader=lastPlay.player;
+      recentTricksG.unshift({winner:leader, type:descText(lastPlay.desc), cards:lastPlay.cards.length});
+      recentTricksG=recentTricksG.slice(0,4);
       if(players[leader].finished){
         // 出完牌者赢得本轮，出牌权应交给其队友(对家)继续交战，
         // 队友也出完才轮到下家——不能把胜利果实让给对方
@@ -615,10 +650,10 @@ function afterAction(){
         leader = players[partner].finished ? nextActive(leader) : partner;
       }
       lastPlay=null; passed.clear(); players.forEach(p=>p.lastShown=null);
-      currentPlayer=leader; renderAll(); return step();
+      currentPlayer=leader; saveActiveG(); renderAll(); return step();
     }
   }
-  currentPlayer=nextActive(currentPlayer); renderAll(); step();
+  currentPlayer=nextActive(currentPlayer); saveActiveG(); renderAll(); step();
 }
 function applyPlay(idx,cards,desc){
   if(GLOG){ GLOG.moves.push(idx===0?{seat:idx, play:cards.map(cc), type:descText(desc), ai:GLOG._sug}:{seat:idx, play:cards.map(cc), type:descText(desc)}); GLOG._sug=undefined; }
@@ -782,6 +817,7 @@ function aiMove(idx, P){
 }
 
 function endDeal(){
+  clearActiveG();
   const order=finishedOrder.map(p=>p.idx);
   const winner=order[0], winTeam=team(winner), loseTeam=1-winTeam;
   const partner=(winner+2)%4;
@@ -901,13 +937,16 @@ function onHint(){
   if(pick.bk===0) why.push('不拆对子');
   if(pick.wd===0) why.push('不用百搭');
   if(pick.desc.category==='bomb') why.push('这是炸弹');
-  toast(`提示 ${hintIdx+1}/${hintPool.length} · ${descText(pick.desc)}${why.length?'（'+why.join('、')+'）':''}`,'info',2600);
+  const reason = why.length ? why.join('、') : (lastPlay ? '用最小代价压住上家' : '尽量减少剩余手数');
+  toast(`提示 ${hintIdx+1}/${hintPool.length} · ${descText(pick.desc)}（${reason}）`,'info',3000);
+  const coach=document.getElementById('coachLine');
+  if(coach) coach.textContent=`建议：${descText(pick.desc)} · ${reason}`;
 }
 function toggleCard(id){
   if((currentPlayer!==0&&!returnMode)||gameOver) return;
   if(selected.has(id)) selected.delete(id); else selected.add(id);
   Sound.play('click');
-  renderHand(); renderGuidance();
+  saveActiveG(); renderHand(); renderGuidance();
 }
 function selectMateGroupG(id){
   if((currentPlayer!==0&&!returnMode)||gameOver) return;
@@ -916,7 +955,7 @@ function selectMateGroupG(id){
     (card.joker?c.joker===card.joker:(c.rank===card.rank&&!c.joker)));
   if(mates.length<2){ toggleCard(id); return; }
   selected=new Set(mates.map(c=>c.id));
-  Sound.play('click'); renderHand(); renderGuidance();
+  Sound.play('click'); saveActiveG(); renderHand(); renderGuidance();
 }
 
 /* ============================ 渲染 ============================ */
@@ -1011,7 +1050,8 @@ function renderTrackerG(){
   const smallLeft=inHands.filter(c=>c.joker==='S').length;
   const wildLeft=inHands.filter(c=>isWild(c,currentLevel)).length;
   const lvlLeft=inHands.filter(c=>!c.joker&&c.rank===currentLevel).length-wildLeft;
-  el.innerHTML=`级牌 ${valueName(currentLevel)} · 大王还剩 <b>${bigLeft}</b> · 小王 <b>${smallLeft}</b> · 百搭 <b>${wildLeft}</b> · 级牌 <b>${Math.max(0,lvlLeft)}</b> · 已打出 ${playedCardsG.length} 张`;
+  const history=recentTricksG.length ? ' · 最近：'+recentTricksG.map(t=>`${NAMES[t.winner]} ${t.type}`).join(' / ') : '';
+  el.innerHTML=`级牌 ${valueName(currentLevel)} · 大王还剩 <b>${bigLeft}</b> · 小王 <b>${smallLeft}</b> · 百搭 <b>${wildLeft}</b> · 级牌 <b>${Math.max(0,lvlLeft)}</b> · 已打出 ${playedCardsG.length} 张${history}`;
 }
 function renderGuidance(){
   const coach=document.getElementById('coachLine');
@@ -1046,19 +1086,8 @@ function updateButtons(){
   document.getElementById('btnPass').disabled=!my||!lastPlay;
   document.getElementById('btnHint').disabled=!my;
 }
-let logs=[];
-function log(t){
-  logs.unshift(t); logs=logs.slice(0,8);
-  const el=document.getElementById('eventLine'); if(el) el.textContent=t;
-  const legacy=document.getElementById('log'); if(legacy) legacy.innerHTML=logs.join('<br>');
-}
-let toastTimer=null;
-function toast(t,kind,ms){
-  const el=document.getElementById('toast'); if(!el) return;
-  el.textContent=t; el.className='cg-toast show '+(kind||'');
-  if(toastTimer) clearTimeout(toastTimer);
-  toastTimer=setTimeout(()=>{ el.className='cg-toast '+(kind||''); }, ms||2000);
-}
+let log,toast,showOverlay,overlayOpen;
+({log,toast,showOverlay,overlayOpen}=window.CardTableUI||{log:()=>{},toast:()=>{},showOverlay:()=>{},overlayOpen:()=>false});
 function flash(t){
   log('⚠ '+t);
   toast(t,'warn',2600);
@@ -1066,26 +1095,6 @@ function flash(t){
   if(coach){ coach.textContent=t; coach.classList.add('warn'); }
   Sound.play('warn');
 }
-// cancelLbl 有值时多一个"取消"按钮(用于确认类弹窗): 默认焦点放在取消上, 回车 / Esc / 点空白处都是取消, 不会误操作
-function showOverlay(title,body,cb,btn,cancelLbl,onCancel){
-  document.getElementById('ovTitle').textContent=title;
-  document.getElementById('ovBody').innerHTML=body;
-  const o=document.getElementById('overlay'); o.style.display='flex';
-  const b=document.getElementById('ovBtn'); b.textContent=btn||'继续';
-  const c=document.getElementById('ovCancel');
-  const close=()=>{ o.style.display='none'; o.onclick=null; document.removeEventListener('keydown',onKey); };
-  const cancel=()=>{ close(); if(onCancel) onCancel(); };
-  const onKey=e=>{ if(e.key==='Escape' && cancelLbl){ e.preventDefault(); cancel(); } };
-  b.onclick=()=>{ close(); cb(); };
-  if(c){
-    c.style.display=cancelLbl?'':'none';
-    if(cancelLbl){ c.textContent=cancelLbl; c.onclick=cancel; }
-  }
-  if(cancelLbl){ o.onclick=e=>{ if(e.target===o) cancel(); }; document.addEventListener('keydown',onKey); }
-  setTimeout(()=>(cancelLbl&&c?c:b).focus(),0);   // 确认类弹窗默认聚焦"取消"; 普通弹窗聚焦主按钮, 回车即继续
-}
-
-
 /* ============================ 反馈与战绩 ============================ */
 const STATS_KEY_G='guandan_stats_v1';
 const STATS_DEF_G={deals:0, headWins:0, doubleDowns:0, levelsUp:0, oppLevelsUp:0, matchesWon:0, matchesLost:0};
@@ -1109,7 +1118,6 @@ function recordMatchG(me){
   const st=GameLog.loadStats(STATS_KEY_G, STATS_DEF_G); if(me) st.matchesWon++; else st.matchesLost++;
   GameLog.saveStats(STATS_KEY_G, st);
 }
-function overlayOpen(){ const o=document.getElementById('overlay'); return o && o.style.display==='flex'; }
 function showStatsG(){
   if(!window.GameLog) return;
   if(overlayOpen()){ toast('请先关闭当前窗口','info',1600); return; }

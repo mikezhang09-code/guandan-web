@@ -76,6 +76,7 @@
 </div>
 
 <script src="gamelog.js"></script>
+<script src="game-ui.js"></script>
 <script src="sfx.js"></script>
 <script src="voices.js"></script>
 <script>
@@ -214,8 +215,9 @@ function pts(c){ return c.rank===5?5 : (c.rank===10||c.rank===13)?10 : 0; }
 let teamLevels=[2,2], declarerTeam=0, declarerSeat=0;
 let level=2, trumpSuit='NT', SEQ=[], SEQIDX={};
 let players=[], kitty=[], gameOver=false;
-let phase='', trick=[], trickOrder=[], turnPos=0, leadSeat=0, lastTrickInfo=null;
+let phase='', trick=[], trickOrder=[], turnPos=0, leadSeat=0, lastTrickInfo=null, pendingNextLead=null;
 let playedCards=[];
+let recentTricksSj=[];
 let SLOG=null;                 // 本局记录(只在内存里, 给「这手不对」导出用)
 const cc=c=>c.joker?'J'+c.joker:c.suit+c.rank;
 let voidGroups=[];
@@ -224,12 +226,36 @@ let teamPoints=[0,0];           // 各队本局收到的分(只闲家分用于�
 let selected=new Set();
 let sortModeSj='trump'; // trump 主牌优先 | suit 按花色 | rank 按大小
 const MATCH_KEY='shengji_match_v1';
+const ACTIVE_KEY='shengji_active_v1';
 const SPEED_KEY='game_speed';
 let speedMode=(()=>{ try{ const v=localStorage.getItem(SPEED_KEY); return (v==='slow'||v==='fast')?v:'normal'; }catch(e){ return 'normal'; } })();
 function speedMul(){ return speedMode==='slow'?1.7:(speedMode==='fast'?0.45:1); }
 function speedLabel(){ return speedMode==='slow'?'慢':(speedMode==='fast'?'快':'正常'); }
 function saveMatchSj(){
   try{ localStorage.setItem(MATCH_KEY, JSON.stringify({teamLevels:teamLevels,declarerTeam:declarerTeam,declarerSeat:declarerSeat})); }catch(e){}
+}
+function clearActiveSj(){ try{ localStorage.removeItem(ACTIVE_KEY); }catch(e){} }
+function saveActiveSj(){
+  if(!players.length && !dealPile.length) return;
+  try{ localStorage.setItem(ACTIVE_KEY, JSON.stringify({v:1,teamLevels,declarerTeam,declarerSeat,level,trumpSuit,
+    players,kitty,phase,trick,trickOrder,turnPos,leadSeat,lastTrickInfo,pendingNextLead,playedCards,
+    voidGroups:voidGroups.map(g=>[...g]),throwPenalty,teamPoints,selected:[...selected],dealPile,dealIdx,
+    declaration,firstDeal,recentTricksSj,SLOG})); }catch(e){}
+}
+function loadActiveSj(){
+  try{
+    const s=JSON.parse(localStorage.getItem(ACTIVE_KEY)||'null');
+    if(!s||s.v!==1||!Array.isArray(s.dealPile)||!Array.isArray(s.players)||s.players.length!==4) return false;
+    teamLevels=s.teamLevels; declarerTeam=s.declarerTeam|0; declarerSeat=s.declarerSeat|0; level=s.level; trumpSuit=s.trumpSuit;
+    players=s.players; kitty=s.kitty||[]; phase=s.phase||'deal'; trick=s.trick||[]; trickOrder=s.trickOrder||[];
+    turnPos=s.turnPos|0; leadSeat=s.leadSeat|0; lastTrickInfo=s.lastTrickInfo||null;
+    pendingNextLead=s.pendingNextLead===null?null:s.pendingNextLead|0; playedCards=s.playedCards||[];
+    voidGroups=(s.voidGroups||[[],[],[],[]]).map(g=>new Set(g)); throwPenalty=s.throwPenalty||[0,0]; teamPoints=s.teamPoints||[0,0];
+    selected=new Set(s.selected||[]); dealPile=s.dealPile; dealIdx=s.dealIdx|0; declaration=s.declaration||null; firstDeal=!!s.firstDeal;
+    recentTricksSj=s.recentTricksSj||[]; SLOG=s.SLOG||null;
+    const all=dealPile.concat(players.flatMap(p=>p.hand||[]),kitty); uid=Math.max(-1,...all.map(c=>c.id||-1))+1;
+    buildSeq(); return true;
+  }catch(e){ return false; }
 }
 function loadMatchSj(){
   try{
@@ -240,7 +266,7 @@ function loadMatchSj(){
     return true;
   }catch(e){ return false; }
 }
-function clearMatchSj(){ try{ localStorage.removeItem(MATCH_KEY); }catch(e){} }
+function clearMatchSj(){ try{ localStorage.removeItem(MATCH_KEY); localStorage.removeItem(ACTIVE_KEY); }catch(e){} }
 function levelLadderHtmlSj(){
   let out='<div class="cg-ladder">';
   for(let v=2;v<=14;v++){
@@ -495,7 +521,8 @@ function renderTrackerSj(){
   const trumpLeft=inHands.filter(isTrump).length;
   const ptsLeft=inHands.reduce((s,c)=>s+pts(c),0);
   const def=1-declarerTeam;
-  el.innerHTML=`大王还剩 <b>${bigLeft}</b> · 小王 <b>${smallLeft}</b> · 主牌共 <b>${trumpLeft}</b> · 剩余分牌 <b>${ptsLeft}</b> 分 · 闲家 <b>${teamPoints[def]}/80</b><br>主牌大小：大王＞小王＞主级＞副级＞主牌A…3`;
+  const history=recentTricksSj.length ? `<br>最近：${recentTricksSj.map(t=>`${NAMES[t.winner]} +${t.points}分`).join(' / ')}` : '';
+  el.innerHTML=`大王还剩 <b>${bigLeft}</b> · 小王 <b>${smallLeft}</b> · 主牌共 <b>${trumpLeft}</b> · 剩余分牌 <b>${ptsLeft}</b> 分 · 闲家 <b>${teamPoints[def]}/80</b>${history}<br>主牌大小：大王＞小王＞主级＞副级＞主牌A…3`;
 }
 function comboNameSj(c){
   if(!c) return '？';
@@ -609,14 +636,14 @@ function updateBuryLabel(){ const b=document.getElementById('bBury');
 function toggleCard(id){ if(gameOver) return;
   if(!(phase==='bury' || (phase==='play'&&trickOrder[turnPos]===0))) return;
   if(selected.has(id)) selected.delete(id); else selected.add(id); Sound.play('click'); renderHand(); renderGuidance();
-  if(phase==='bury') updateBuryLabel(); }
+  saveActiveSj(); if(phase==='bury') updateBuryLabel(); }
 function selectMateGroupSj(id){ if(gameOver) return;
   if(!(phase==='bury' || (phase==='play'&&trickOrder[turnPos]===0))) return;
   const card=players[0].hand.find(c=>c.id===id); if(!card) return;
   const mates=players[0].hand.filter(c=>sameCard(c,card));
   if(mates.length<2){ toggleCard(id); return; }
   selected=new Set(mates.map(c=>c.id));
-  Sound.play('click'); renderHand(); renderGuidance();
+  Sound.play('click'); saveActiveSj(); renderHand(); renderGuidance();
   if(phase==='bury') updateBuryLabel(); }
 
 /* ===== 控制栏 ===== */
@@ -656,12 +683,23 @@ function stopDeclareTick(){ if(declareTick){ clearInterval(declareTick); declare
 function newGame(fresh){
   if(fresh){ clearMatchSj(); teamLevels=[2,2]; declarerTeam=0; declarerSeat=0; }
   else if(!loadMatchSj()){ teamLevels=[2,2]; declarerTeam=0; declarerSeat=0; }
-  gameOver=false; firstDeal=true; startDeal();
+  gameOver=false;
+  if(!fresh && loadActiveSj()){
+    renderAll();
+    if(phase==='deal'){ if(dealIdx<100) dealStep(); else beginDeclareWindow(); }
+    else if(phase==='bury') beginBury();
+    else if(phase==='play'){
+      if(pendingNextLead!==null){ const next=pendingNextLead; pendingNextLead=null; startTrick(next); }
+      else { baseControls(); renderAll(); takeTurn(); }
+    }
+    return;
+  }
+  firstDeal=true; startDeal();
 }
 function showQuickStart(){
   if(localStorage.getItem('shengji_quickstart_seen')==='true') return false;
   showOverlay('第一次玩升级？',
-    '亮主决定本局的主牌。轮到你坐庄时，先选 8 张牌埋底。<br>出牌时必须尽量跟花色和牌型；不确定时按「提示」。',
+    '<b>目标：</b>闲家抓到 80 分上台，庄家守住 80 分以下并升级。<br><br>亮主决定本局的主牌。轮到你坐庄时，拿到底牌后选 8 张埋回去，尽量保留主牌、对子和拖拉机。<br><br>出牌时必须尽量跟花色和牌型；缺门后才能用主牌将吃。不确定时按「提示」。<br><br><a href="practice.html#shengji" target="_blank" rel="noopener">先练习两个关键决定 →</a>',
     ()=>{ localStorage.setItem('shengji_quickstart_seen','true'); dealStep(); }, '知道了，开始');
   return true;
 }
@@ -674,9 +712,10 @@ function startDeal(){
   SLOG={game:'shengji', startedAt:new Date().toISOString(), level, teamLevels:teamLevels.slice(), declarerSeat, declarerTeam, firstDeal,
         deck:dealPile.map(cc), declarations:[], moves:[], tricks:[]};   // 按 deck 顺序轮流发, 最后 8 张是底牌
   players=[0,1,2,3].map(i=>({idx:i,hand:[],lastShown:null}));
-  kitty=[]; teamPoints=[0,0]; throwPenalty=[0,0]; selected.clear(); trick=[]; lastTrickInfo=null; playedCards=[];
+  kitty=[]; teamPoints=[0,0]; throwPenalty=[0,0]; selected.clear(); trick=[]; lastTrickInfo=null; pendingNextLead=null; playedCards=[]; recentTricksSj=[];
   voidGroups=[0,1,2,3].map(()=>new Set());
   dealIdx=0; phase='deal';
+  saveActiveSj();
   log(`新一局：打 ${rankText({rank:level})}　发牌中…摸到级牌(${rankText({rank:level})})可亮主`);
   renderAll();
   if(!showQuickStart()) dealStep();
@@ -691,6 +730,7 @@ function dealStep(){
     Sound.play('deal', seat);
     aiMaybeDeclare();
     renderDeal();
+    saveActiveSj();
     dealTimer=setTimeout(dealStep, DEAL_MS);
   } else {
     kitty=dealPile.slice(100);                  // 末 8 张做底牌
@@ -704,6 +744,7 @@ function dealStep(){
       renderStatus(); renderCenter();
     }, 250);
     dealTimer=setTimeout(finishDeclare, DECLARE_WINDOW_MS);  // 留个反主窗口, 让人看清手牌再决定
+    saveActiveSj();
   }
 }
 // 某座位当前手牌能做出的亮主选项(花色 + 强度)
@@ -735,6 +776,7 @@ function setDeclaration(seat, suit, strength){
   Sound.speak(isCounter ? ['反主', sName] : ['亮'+sName], seat);
   players.forEach(p=>sortHand(p.hand));
   declareSig='';                                // 强制刷新人类亮主按钮
+  saveActiveSj();
 }
 function humanDeclare(suit, strength){
   if(phase!=='deal' || !canDeclare(0, suit, strength)) return;
@@ -855,7 +897,7 @@ function finishDeclare(){
   if(SLOG){ SLOG.trump=trumpSuit; SLOG.declarerSeat=declarerSeat; SLOG.declarerTeam=declarerTeam; }
   // 庄家拿底牌
   const d=players[declarerSeat]; d.hand.push(...kitty); kitty=[]; sortHand(d.hand);
-  phase='bury'; renderAll(); beginBury();
+  phase='bury'; saveActiveSj(); renderAll(); beginBury();
 }
 // 翻底定主: 返回 {suit, idx(决定花色的那张在底牌里的位置), how:'level'|'high'}
 function kittyTrumpSj(cards){
@@ -885,7 +927,7 @@ function confirmBury(){
   if(SLOG) SLOG.buried=kitty.map(cc);
   d.hand=d.hand.filter(c=>!selected.has(c.id)); selected.clear(); sortHand(d.hand);
   Sound.speak("埋底", 0);
-  startPlay();
+  saveActiveSj(); startPlay();
 }
 function buryPicks(seat){
   const P=aiParamsS;
@@ -941,11 +983,11 @@ function aiBury(){
 }
 
 /* ===== 出牌流程 ===== */
-function startPlay(){ phase='play'; baseControls(); leadSeat=declarerSeat; startTrick(leadSeat); }
-function startTrick(lead){ trick=[]; trickOrder=[lead,(lead+1)%4,(lead+2)%4,(lead+3)%4]; turnPos=0;
+function startPlay(){ phase='play'; baseControls(); leadSeat=declarerSeat; saveActiveSj(); startTrick(leadSeat); }
+function startTrick(lead){ pendingNextLead=null; trick=[]; trickOrder=[lead,(lead+1)%4,(lead+2)%4,(lead+3)%4]; turnPos=0;
   // 上一墩的展示已经在 resolveTrick 里停留过一段时间了, 新一墩开始时清空, 免得挡视线
   players.forEach(q=>q.lastShown=null);
-  renderAll(); takeTurn(); }
+  saveActiveSj(); renderAll(); takeTurn(); }
 function takeTurn(){
   if(turnPos>=4){ return resolveTrick(); }
   const seat=trickOrder[turnPos];
@@ -989,7 +1031,7 @@ function commit(seat,cards){
   Sound.play('play', seat, {n:cards.length});
   const call=callOutSj(seat,cards,combo);
   if(call) Sound.speak(call, seat);
-  turnPos++; takeTurn();
+  turnPos++; saveActiveSj(); takeTurn();
 }
 /* 报牌语音: 只报领出的那一手(单张"黑桃 a"、对子"对 黑桃 a"、拖拉机、甩牌),
    跟牌不报 —— 每墩四家都报太吵; 唯一例外是缺门用主牌毙下来、当前赢墩时报"毙了"。 */
@@ -1016,9 +1058,12 @@ function resolveTrick(){
   const w=trickWinner(); const wt=team(w);
   let p=0; trick.forEach(t=>t.cards.forEach(c=>p+=pts(c)));
   teamPoints[wt]+=p;
+  recentTricksSj.unshift({winner:w, points:p, combo:comboNameSj(trick[0].combo)});
+  recentTricksSj=recentTricksSj.slice(0,4);
   if(SLOG) SLOG.tricks.push({winner:w, points:p});
   document.getElementById('play'+w).classList.add('win');
   lastTrickInfo={winner:w, size:trick[0].cards.length, combo:trick[0].combo};
+  pendingNextLead=w; saveActiveSj();
   log(`${NAMES[w]} 赢墩` + (p?`，得 ${p} 分`:''));
   Sound.play('collect', w, {points:p, ours: wt===team(0)});   // 收墩声; 有分时才加提示音(旧版每墩都响一串和弦)
   renderStatus();
@@ -1493,11 +1538,16 @@ function onHint(){ if(!(phase==='play'&&trickOrder[turnPos]===0)) return;
     else if(pv&&pv.text.indexOf('合法')>=0) why.push('不争这墩，垫低牌');
     if(cards.some(isTrump)&&trick[0]&&trick[0].combo&&trick[0].combo.group!=='T') why.push('缺门时才用主牌将吃');
   }
-  toast('提示'+(why.length?'：'+why.join('、'):'已选好一手合法牌'),'info',2600);
+  const reason = why.length ? why.join('、') : '已选好一手合法牌';
+  toast('提示：'+reason,'info',3000);
+  const coach=document.getElementById('coachLine');
+  const hintedCombo=detectCombo(cards) || (()=>{ const t=validateThrow(cards); return t.ok?{type:'throw',size:cards.length}:null; })();
+  if(coach) coach.textContent=`建议：${comboNameSj(hintedCombo)} · ${reason}`;
 }
 
 /* ===== 结算 ===== */
 function endDeal(){
+  clearActiveSj();
   const def=1-declarerTeam; let d=teamPoints[def];
   // 扣底翻倍: 闲家赢最后一墩
   let kittyPts=kitty.reduce((s,c)=>s+pts(c),0), bonus=0, mult=1;
@@ -1562,7 +1612,6 @@ function recordStatsS(def, d, who, gain, win){
   if(win){ if(declarerTeam===0) st.matchesWon++; else st.matchesLost++; }
   GameLog.saveStats(STATS_KEY_S, st);
 }
-function overlayOpen(){ const o=document.getElementById('overlay'); return o && o.style.display==='flex'; }
 function showStatsS(){
   if(!window.GameLog) return;
   if(overlayOpen()){ toast('请先关闭当前窗口','info',1600); return; }
@@ -1593,21 +1642,8 @@ function reportS(){
 }
 
 /* ===== 通用 UI ===== */
-let logs=[]; function log(t){
-  logs.unshift(t); logs=logs.slice(0,9);
-  const el=document.getElementById('eventLine'); if(el) el.textContent=t;
-  const legacy=document.getElementById('log'); if(legacy) legacy.innerHTML=logs.join('<br>');
-}
-/* 牌桌上的即时反馈。原先 flash() 只写 log(), 而 log 面板在竖屏改版里被移除了 ——
-   "必须跟 2 张红桃"、"请正好选择 8 张"、"甩牌失败强制出最小" 这些关键提示全部静默消失,
-   玩家只听到一声 warn, 完全不知道哪里不合法。 */
-let toastTimer=null;
-function toast(t,kind,ms){
-  const el=document.getElementById('toast'); if(!el) return;
-  el.textContent=t; el.className='cg-toast show '+(kind||'');
-  if(toastTimer) clearTimeout(toastTimer);
-  toastTimer=setTimeout(()=>{ el.className='cg-toast '+(kind||''); }, ms||2000);
-}
+let log,toast,showOverlay,overlayOpen;
+({log,toast,showOverlay,overlayOpen}=window.CardTableUI||{log:()=>{},toast:()=>{},showOverlay:()=>{},overlayOpen:()=>false});
 function flash(t){
   log('⚠ '+t);
   toast(t,'warn',2800);
@@ -1615,25 +1651,6 @@ function flash(t){
   if(coach){ coach.textContent=t; coach.classList.add('warn'); }
   Sound.play('warn');
 }
-// cancelLbl 有值时多一个"取消"按钮(用于确认类弹窗): 默认焦点放在取消上, 回车 / Esc / 点空白处都是取消, 不会误操作
-function showOverlay(title,body,cb,btn,cancelLbl,onCancel){
-  document.getElementById('ovTitle').textContent=title;
-  document.getElementById('ovBody').innerHTML=body;
-  const o=document.getElementById('overlay'); o.style.display='flex';
-  const b=document.getElementById('ovBtn'); b.textContent=btn||'继续';
-  const c=document.getElementById('ovCancel');
-  const close=()=>{ o.style.display='none'; o.onclick=null; document.removeEventListener('keydown',onKey); };
-  const cancel=()=>{ close(); if(onCancel) onCancel(); };
-  const onKey=e=>{ if(e.key==='Escape' && cancelLbl){ e.preventDefault(); cancel(); } };
-  b.onclick=()=>{ close(); cb(); };
-  if(c){
-    c.style.display=cancelLbl?'':'none';
-    if(cancelLbl){ c.textContent=cancelLbl; c.onclick=cancel; }
-  }
-  if(cancelLbl){ o.onclick=e=>{ if(e.target===o) cancel(); }; document.addEventListener('keydown',onKey); }
-  setTimeout(()=>(cancelLbl&&c?c:b).focus(),0);   // 确认类弹窗默认聚焦"取消"; 普通弹窗聚焦主按钮, 回车即继续
-}
-
 document.getElementById('sound-toggle').onclick=()=>Sound.toggleMute();
 document.getElementById('report-btn').onclick=reportS;
 document.getElementById('stats-btn').onclick=showStatsS;
