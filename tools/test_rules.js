@@ -253,35 +253,37 @@ const SHENGJI_TESTS = `
     const t5=detectCombo([C('S',2),C('S',2),J('S'),J('S')]);
     check('升级: 有主时主级牌对+小王对仍是拖拉机', t5 && t5.type==='tractor');
   }
-  // 副级牌配对: 三张副级牌两两等大可跨花色配对(有主); 无主时所有级牌两两配对
+  // 级牌按花色配对: 不同花色的级牌不能互成对子/连对(单张比大小仍等大)
   {
     setTrump(2,'S');
     const mp=detectCombo([C('H',2),C('C',2)]);
-    check('升级: 有主时混色副级牌配成对子', mp && mp.type==='pair', JSON.stringify(mp));
+    check('升级: 有主时混色副级牌不成对子', !mp, JSON.stringify(mp));
     check('升级: 有主时主级牌与副级牌不配对', !detectCombo([C('S',2),C('H',2)]));
+    const sp=detectCombo([C('H',2),C('H',2)]);
+    check('升级: 同花色副级牌配成对子', sp && sp.type==='pair', JSON.stringify(sp));
     const tr=detectCombo([C('H',2),C('C',2),C('S',2),C('S',2)]);
-    check('升级: 混色副级对+主级对是拖拉机', tr && tr.type==='tractor' && tr.size===4, JSON.stringify(tr));
-    // 跟主牌对: 持混色副级对必须跟对, 不能拆成单张
+    check('升级: 混色副级牌凑不出拖拉机', !tr, JSON.stringify(tr));
+    // 跟主牌对: 持同花色副级对必须跟对, 不能拆成单张
     const lead=detectCombo([C('S',3),C('S',3)]);
-    const h=[C('H',2),C('C',2),C('S',7),C('S',8)];
-    check('升级: 持混色副级对时拆开跟主对不合法', !validateFollow([h[0],h[2]],h,lead).ok, JSON.stringify(validateFollow([h[0],h[2]],h,lead)));
-    check('升级: 用混色副级对跟主对合法', validateFollow([h[0],h[1]],h,lead).ok);
-    check('升级: countPairs 数得到混色副级对', countPairs(h,'T')===1, 'countPairs='+countPairs(h,'T'));
+    const h=[C('H',2),C('H',2),C('S',7),C('S',8)];
+    check('升级: 持副级对时拆开跟主对不合法', !validateFollow([h[0],h[2]],h,lead).ok, JSON.stringify(validateFollow([h[0],h[2]],h,lead)));
+    check('升级: 用副级对跟主对合法', validateFollow([h[0],h[1]],h,lead).ok);
+    check('升级: countPairs 数得到副级对', countPairs(h,'T')===1, 'countPairs='+countPairs(h,'T'));
     const ff=forcedFollow(h,lead);
-    check('升级: 兜底跟牌会出混色副级对', ff.length===2 && detectCombo(ff) && detectCombo(ff).type==='pair', names(ff));
-    // 抠底倍率: 最后一墩是混色副级对, 底分按对子 ×4
+    check('升级: 兜底跟牌会出副级对', ff.length===2 && detectCombo(ff) && detectCombo(ff).type==='pair', names(ff));
+    // 抠底倍率: 最后一墩是副级对, 底分按对子 ×4
     setTrump(5,'S');
     declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; gameOver=false;
     teamPoints=[0,60]; kitty=[C('H',10),C('D',10)];
-    lastTrickInfo={winner:1,combo:detectCombo([C('H',5),C('C',5)])};
+    lastTrickInfo={winner:1,combo:detectCombo([C('H',5),C('H',5)])};
     endDeal();
-    check('升级: 抠底混色副级对按 ×4 计(60+20×4=140, 升 1 级)', teamLevels[1]===3 && declarerTeam===1, 'teamLevels='+teamLevels+' declarerTeam='+declarerTeam);
-    // 无主: 任意两张级牌配对, 混色级牌对+小王对仍是拖拉机
+    check('升级: 抠底副级对按 ×4 计(60+20×4=140, 升 1 级)', teamLevels[1]===3 && declarerTeam===1, 'teamLevels='+teamLevels+' declarerTeam='+declarerTeam);
+    // 无主: 级牌也按花色配对, 同花色级牌对+小王对仍是拖拉机
     setTrump(2,'NT');
     const nt=detectCombo([C('H',2),C('C',2)]);
-    check('升级: 无主时混色级牌配成对子', nt && nt.type==='pair', JSON.stringify(nt));
-    const ntT=detectCombo([C('H',2),C('C',2),J('S'),J('S')]);
-    check('升级: 无主时混色级牌对+小王对是拖拉机', ntT && ntT.type==='tractor', JSON.stringify(ntT));
+    check('升级: 无主时混色级牌不成对子', !nt, JSON.stringify(nt));
+    const ntT=detectCombo([C('H',2),C('H',2),J('S'),J('S')]);
+    check('升级: 无主时级牌对+小王对是拖拉机', ntT && ntT.type==='tractor', JSON.stringify(ntT));
   }
   // 单张牌序: 主级牌 > 副级牌 > 主花色 A; 等大单张先出者赢
   {

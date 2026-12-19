@@ -218,12 +218,12 @@ function testHint() {
     check('按提示跟牌合法(无对子可跟散张)', e.play(1, h).ok === true, JSON.stringify(h));
     e.dispose();
 
-    // 有"隐形对子"(副级牌跨花色按 comboKey 配对)时, 提示必须给对子, 不能给大小王散张
+    // 手里有主牌对子时, 提示必须给对子, 不能给大小王散张
     const g = mk(9); g.isHuman = () => true;
     g.startDeal(); g.confirmDeclare();
-    setup(g, [T('H',2,9011),T('C',2,9012),T('S',7,9013),T('H',4,9020)]);
+    setup(g, [T('H',2,9011),T('H',2,9012),T('S',7,9013),T('H',4,9020)]);
     g.play(0, [9001, 9002]); g._syncDeal();
-    check('副级牌跨花色算对子', g._run('hasPair(players[1].hand,"T")') === true);
+    check('同花色级牌算对子', g._run('hasPair(players[1].hand,"T")') === true);
     const h2 = g.hint(1);
     check('提示给的是对子', g._run('hasPair(players[1].hand.filter(c=>'
         + JSON.stringify(h2) + '.includes(c.id)),"T")') === true, JSON.stringify(h2));

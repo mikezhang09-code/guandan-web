@@ -293,24 +293,10 @@ function rankText(c){ if(c.joker) return c.joker==='B'?'大':'小';
 
 /* ===== 牌型识别 ===== */
 // "同一张牌"的身份: 对子/连对都按它分组。大小王只能靠 joker 区分(rank 是 null, 光用 suit+rank 会撞)。
-// 级牌的配对身份: 主流规则里副级牌两两等大、可跨花色配对(有主时三张副级牌任取两张成对, 主级牌单独一档);
-// 无主时所有级牌等大、任意两张可配对。大小体系(tval/tractorVal)早已把副级牌记成同一档, 这里同步配对口径。
-function comboKey(c){
-  if(c.joker) return 'J'+c.joker;
-  if(c.rank===level){
-    if(!trumpSuit || trumpSuit==='NT') return 'LV_NT';
-    return c.suit===trumpSuit ? c.suit+'_'+c.rank : 'LV_OFF';
-  }
-  return c.suit+'_'+c.rank;
-}
-function sameCard(a,b){
-  if(a.joker||b.joker) return !!(a.joker&&b.joker&&a.joker===b.joker);
-  if(a.rank===level&&b.rank===level){
-    if(!trumpSuit || trumpSuit==='NT') return true;          // 无主: 任意两张级牌可配对
-    return (a.suit===trumpSuit)===(b.suit===trumpSuit);      // 有主: 副级牌互为对子, 但主级牌只与主级牌配
-  }
-  return a.rank===b.rank&&a.suit===b.suit;
-}
+// 级牌也按花色配对: 不同花色的级牌(含副级牌、无主时的级牌)不能互成对子或连对。
+// 单张比大小时副级牌仍等大(tval/tractorVal 的同一档), 但"等大"不等于"同一张牌"。
+function comboKey(c){ return c.joker ? 'J'+c.joker : c.suit+'_'+c.rank; }
+function sameCard(a,b){ return a.joker?a.joker===b.joker : (!b.joker&&a.rank===b.rank&&a.suit===b.suit); }
 function detectCombo(cards){
   if(!cards.length) return null;
   const g=effSuit(cards[0]); if(cards.some(c=>effSuit(c)!==g)) return null;
@@ -339,7 +325,7 @@ function asTractor(cards,g){
   if(cards.some(c=>effSuit(c)!==g)) return null;
   const byKey={};
   cards.forEach(c=>{
-    (byKey[comboKey(c)] = byKey[comboKey(c)] || []).push(c);   // 与 comboKey 同口径(含副级牌跨花色配对)
+    (byKey[comboKey(c)] = byKey[comboKey(c)] || []).push(c);   // 与 comboKey 同口径(级牌按花色分组)
   });
   const ranks=[];
   for(const k in byKey){
