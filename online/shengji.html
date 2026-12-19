@@ -75,6 +75,7 @@
     <a class="cg-icon-btn" href="../index.html" aria-label="返回">‹</a>
     <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
     <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
+    <button class="cg-icon-btn" id="sound-toggle" type="button" aria-label="切换声音">🔊</button>
     <h1 class="cg-title">升级 · 联机</h1>
     <div class="cg-stats">
       <div class="cg-stat" id="statYou"><span class="cg-stat-lbl" id="lblYou">你方</span><span class="cg-stat-val" id="lvlYou">2</span></div>
@@ -151,6 +152,9 @@
 </div>
 
 <script src="../game-ui.js"></script>
+<script src="../sfx.js"></script>
+<script src="../voices.js"></script>
+<script src="sound.js"></script>
 <script>
 /* 升级联机前端 —— 只发意图, 只按 viewFor 的脱敏视图渲染。
    规则/AI 完全在服务端(同一份 shengji.html 脚本), 本页只做展示与意图收集。
@@ -291,16 +295,23 @@
         rememberName(session.name);
         mySeat = m.seat; seats = m.seats || seats;
         if (m.reconnected) CardTableUI.toast('已重新连接牌桌', 'info');
-        if (m.view && m.view.phase && m.view.phase !== 'none') { view = m.view; adoptView(view); syncDeclareClock(view); showTable(); renderAll(); }
+        if (m.view && m.view.phase && m.view.phase !== 'none') {
+          var prevOnJoin = view;
+          view = m.view; adoptView(view); syncDeclareClock(view); showTable(); renderAll();
+          if (window.OnlineSound) OnlineSound.onView(prevOnJoin, view, 'shengji');
+        }
         else { syncDeclareClock(null); showWaiting(); }
         break;
       case 'state':
         seats = m.seats || seats;
+        var prevView = view;
         view = m.view;
         if (!view || view.phase === 'none') { syncDeclareClock(null); showWaiting(); return; }
         adoptView(view);
         syncDeclareClock(view);
         showTable(); renderAll();
+        /* 真人配音: 前后两帧差分出亮主/埋底/出牌等事件, 按绝对座位选音色 */
+        if (window.OnlineSound) OnlineSound.onView(prevView, view, 'shengji');
         break;
       case 'hint':
         if (Array.isArray(m.cards) && m.cards.length) {
@@ -561,6 +572,7 @@
   /* ---------- 事件绑定 ---------- */
   $('theme-toggle').onclick = function () { Theme.toggle(); syncThemeIcon(); };
   $('orient-toggle').onclick = function () { Orient.cycle(); };
+  $('sound-toggle').onclick = function () { OnlineSound.toggleMute(); };
   $('btnCreate').onclick = function () {
     var n = ($('inpName').value || '').trim() || savedName() || '玩家';
     rememberName(n);
@@ -602,6 +614,9 @@
   /* ---------- 启动 ---------- */
   $('inpName').value = savedName();
   syncThemeIcon();
+  OnlineSound.init();
+  window.addEventListener('click', function () { OnlineSound.init(); }, { once: true });
+  window.addEventListener('touchstart', function () { OnlineSound.init(); }, { once: true });
   showLobby();
   try {
     var q = new URLSearchParams(location.search).get('code');

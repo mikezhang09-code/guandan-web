@@ -20,6 +20,8 @@ jobs:
           node-version: 20
       - name: Run rule unit cases
         run: node tools/test_rules.js
+      - name: Run online voice tests
+        run: node tools/test_online_sound.js
       - name: Run seeded game simulations
         env:
           SIM_GAMES: 30

@@ -22,8 +22,11 @@ jobs:
       - name: Build deployment archive
         run: |
           mkdir -p /tmp/gd_deploy/online /tmp/gd_deploy/server
-          cp index.html theme.css theme.js rules.js ai-engine.js game-ui.js guandan.html shengji.html help.html /tmp/gd_deploy/
-          cp online/guandan.html online/shengji.html /tmp/gd_deploy/online/
+          # 音频资源必须随包部署: sfx.js 是牌桌音效, voices.js + voices/ 是百度 TTS 预生成的真人语音。
+          # 漏掉 voices/ 时单机页 Sound.speak 会回退浏览器 speechSynthesis, 听起来就是"机器人配音"。
+          cp index.html theme.css theme.js rules.js ai-engine.js game-ui.js gamelog.js sfx.js voices.js guandan.html shengji.html help.html /tmp/gd_deploy/
+          cp -r voices /tmp/gd_deploy/
+          cp online/guandan.html online/shengji.html online/sound.js /tmp/gd_deploy/online/
           cp server/*.js /tmp/gd_deploy/server/
           cp deploy/start-server.sh /tmp/gd_deploy/
           tar -czf /tmp/guandan-online.tar.gz -C /tmp gd_deploy
@@ -90,7 +93,7 @@ jobs:
           IBK: ${{ secrets.INSTABOX_API_KEY }}
           MID: ${{ secrets.INSTABOX_MACHINE_ID }}
         run: |
-          curl -fsS --retry 3 --max-time 120 \
+          curl -fsS --retry 3 --max-time 300 \
             -X PUT "https://api.instabox.sh/v1/machines/$MID/files?path=/data/guandan-online.tar.gz" \
             -H "X-API-Key: $IBK" \
             -H "Content-Type: application/octet-stream" \
@@ -120,8 +123,15 @@ jobs:
         run: |
           for i in $(seq 1 12); do
             code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "$PUB_URL/online/guandan.html" || true)
-            if [ "$code" = "200" ]; then echo "public URL OK"; exit 0; fi
+            if [ "$code" = "200" ]; then echo "public URL OK"; break; fi
             echo "attempt $i: HTTP $code, retrying"
             sleep 5
           done
-          echo "public URL not healthy"; exit 1
+          [ "$code" = "200" ] || { echo "public URL not healthy"; exit 1; }
+          # 音频资源校验: 缺 voices/ 会让配音退化成浏览器机器人音, 部署后必须实测可下载
+          for asset in sfx.js voices.js voices/0/0.mp3 voices/3/98.mp3 online/sound.js; do
+            c=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "$PUB_URL/$asset" || true)
+            echo "$asset -> $c"
+            [ "$c" = "200" ] || { echo "audio asset missing: $asset"; exit 1; }
+          done
+          echo "audio assets OK"

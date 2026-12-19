@@ -56,6 +56,7 @@
     <a class="cg-icon-btn" href="../index.html" aria-label="返回">‹</a>
     <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
     <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
+    <button class="cg-icon-btn" id="sound-toggle" type="button" aria-label="切换声音">🔊</button>
     <h1 class="cg-title">掼蛋 · 联机</h1>
     <div class="cg-stats">
       <div class="cg-stat" id="statYou"><span class="cg-stat-lbl" id="lblYou">你方</span><span class="cg-stat-val" id="lvlYou">2</span></div>
@@ -131,6 +132,9 @@
 
 <script src="../rules.js"></script>
 <script src="../game-ui.js"></script>
+<script src="../sfx.js"></script>
+<script src="../voices.js"></script>
+<script src="sound.js"></script>
 <script>
 /* 掼蛋联机前端 —— 只发意图, 只按 viewFor 的脱敏视图渲染。
    座位相对化: 服务端 seat 固定 0..3, 我的座位是 mySeat; rel=(seat-mySeat+4)%4 决定屏幕方位
@@ -237,16 +241,21 @@
         if (m.reconnected) CardTableUI.toast('已重新连接牌桌', 'info');
         if (m.view && m.view.phase && m.view.phase !== 'none') {
           // 重连时服务端只在 joined 里带 view(此刻连接尚未 bind, 收不到 state 广播), 必须立即渲染
+          var prevOnJoin = view;
           view = m.view; showTable(); renderAll();
+          if (window.OnlineSound) OnlineSound.onView(prevOnJoin, view, 'guandan');
         } else {
           showWaiting();
         }
         break;
       case 'state':
         seats = m.seats || seats;
+        var prevView = view;
         view = m.view;
         if (!view || view.phase === 'none') { showWaiting(); return; }
         showTable(); renderAll();
+        /* 真人配音: 前后两帧差分出出牌/过牌/进贡等事件, 按绝对座位选音色 */
+        if (window.OnlineSound) OnlineSound.onView(prevView, view, 'guandan');
         break;
       case 'error':
         CardTableUI.toast(m.error || '操作失败', 'warn');
@@ -512,6 +521,7 @@
   /* ---------- 事件绑定 ---------- */
   $('theme-toggle').onclick = function () { Theme.toggle(); syncThemeIcon(); };
   $('orient-toggle').onclick = function () { Orient.cycle(); };
+  $('sound-toggle').onclick = function () { OnlineSound.toggleMute(); };
   $('btnCreate').onclick = function () {
     rememberName(($('inpName').value || '').trim() || savedName() || '玩家');
     send({ type: 'create', name: ($('inpName').value || '').trim() || savedName() || '玩家' });
@@ -555,6 +565,9 @@
   /* ---------- 启动 ---------- */
   $('inpName').value = savedName();
   syncThemeIcon();
+  OnlineSound.init();
+  window.addEventListener('click', function () { OnlineSound.init(); }, { once: true });
+  window.addEventListener('touchstart', function () { OnlineSound.init(); }, { once: true });
   showLobby();
   // URL 带 ?code=XXXX 时预填房号, 方便点邀请链接加入
   try {
