@@ -123,7 +123,7 @@
         <button id="btnJoin" class="ghost" style="flex:0 0 auto">加入</button>
       </div>
       <div class="gd-conn" id="lobbyConn">连接中…</div>
-      <div class="gd-tip">提示：单机版仍在首页，一人对三 AI 的玩法完全保留。</div>
+      <div class="gd-tip"><a href="../replay.html" style="color:var(--accent)">🎞 牌局回看与下载</a></div>
     </div>
   </div>
 
@@ -155,6 +155,7 @@
 
 <script src="../rules.js"></script>
 <script src="../game-ui.js"></script>
+<script src="../gamelog.js"></script>
 <script src="../sfx.js"></script>
 <script src="../voices.js"></script>
 <script src="sound.js"></script>
@@ -179,6 +180,7 @@
   var view = null;
   var selected = new Set();
   var screen = 'lobby';        // lobby | waiting | table
+  var recordAsked = false;     // 本局的完整记录已向服务端要过
   var resultShown = false;
 
   var $ = function (id) { return document.getElementById(id); };
@@ -211,8 +213,13 @@
   }
 
   /* ---------- 消息处理 ---------- */
+  function saveRecord(r) {
+    r.names = r.names.map(function (n, s) { return n || '电脑·' + ['你', '右家', '对家', '左家'][(s - r.me + 4) % 4]; });
+    GameLog.saveDeal(r);
+  }
   function handle(m) {
     if (m.type === 'rooms') { rooms.render(m.rooms || []); return; }   // 列表轮询的回音, 不能解开别的操作的锁
+    if (m.type === 'record') { if (m.record) saveRecord(m.record); return; }
     pending = false;
     if (m.type === 'created' || m.type === 'joined') $('waitHidden').style.display = m.hidden ? '' : 'none';
     switch (m.type) {
@@ -262,10 +269,13 @@
   function adoptView(v) {
     if (!view || v.phase !== view.phase || v.playedCount < view.playedCount) selected.clear();  // 换阶段 / 新一局
     view = v; pruneSelection();
+    /* 本局打完: 取回完整记录存到本机, 供回看和下载 */
+    if (v.phase === 'over') { if (!recordAsked) recordAsked = send({ type: 'record' }); }
+    else if (recordAsked) { recordAsked = false; GameLog.forgetLatest(); }
   }
   /* 离开 / 会话失效: 清掉所有牌桌状态 */
   function resetTable() {
-    view = null; selected.clear(); resultShown = false; pending = false;
+    view = null; selected.clear(); resultShown = false; pending = false; recordAsked = false;
     CardTableUI.hideOverlay();
   }
   /* 手牌变化后丢掉已不在手里的选牌(牌的 id 每局都从 0 重排, 不清会选中下一局的牌) */
@@ -550,6 +560,7 @@
       body += r.notes.map(function (n) { return n.replace(/team(\d)/g, function (_, t) { return teamLabel(+t) + ' '; }).replace(/ \(gain=\d\)/, ''); }).join('<br>');
       body += '</div>';
     }
+    body += GameLog.dealActions('../');
     var label = r.matchOver ? '返回大厅' : '下一局';
     CardTableUI.showOverlay(title, body, function () {
       if (r.matchOver) { leaveRoom(); return; }

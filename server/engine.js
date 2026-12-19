@@ -43,6 +43,8 @@ function sortHand(hand, level) {
     hand.sort((a, b) => R.rvCard(b, level) - R.rvCard(a, level) || R.SUITS.indexOf(a.suit) - R.SUITS.indexOf(b.suit));
 }
 
+const cc = c => c.joker ? 'J' + c.joker : c.suit + c.rank;   // 牌局记录里的短写, 与单机页一致
+
 class GuandanEngine {
     /* opt: { shuffle(fn) } —— 注入洗牌器用于测试, 默认 crypto。 */
     constructor(opt = {}) {
@@ -89,10 +91,16 @@ class GuandanEngine {
         };
         deck.forEach((c, i) => this.deal.players[i % 4].hand.push(c));
         this.deal.players.forEach(p => sortHand(p.hand, this.currentLevel));
+        // 本局完整记录(含四家手牌), 只在局末经 record() 交出去
+        this.deal.rec = {
+            game: 'guandan', startedAt: new Date().toISOString(), level: this.currentLevel, teamLevels: this.teamLevels.slice(),
+            prevOrder: this.prevOrder ? this.prevOrder.slice() : null, dealt: this.deal.players.map(p => p.hand.map(cc)), moves: []
+        };
 
         if (!this.prevOrder) {
             // 首局: 随机先出(用洗牌器派生, 保持可复现)
             this.deal.currentPlayer = this._pickFirstSeat();
+            this._recStartPlay();
             return this.snapshot();
         }
         this._runTribute();
@@ -118,6 +126,7 @@ class GuandanEngine {
             d.tribute = { msgs: ['抗贡！进贡方持有两张大王，本局免进贡'], transfers: [], events: [{ type: 'resist' }] };
             d.tributeLead = order[0];
             d.currentPlayer = order[0];
+            this._recStartPlay();
             return;
         }
 
@@ -212,11 +221,27 @@ class GuandanEngine {
         d.currentPlayer = d.tributeLead;
         d.lastPlay = null;
         d.passed.clear();
+        this._recStartPlay();
+    }
+
+    /* ---------- 牌局记录(回看 / 下载) ---------- */
+    _recStartPlay() {
+        const d = this.deal;
+        d.rec.leader = d.currentPlayer;
+        d.rec.handsAtPlay = d.players.map(p => p.hand.map(cc));
+        d.rec.tribute = d.tribute ? d.tribute.events.map(e => e.card ? { ...e, card: cc(e.card) } : { ...e }) : [];
+    }
+
+    /* 打完才给: 牌局中交出去等于把别家手牌告诉客户端 */
+    record() {
+        const d = this.deal;
+        return d && d.phase === 'over' ? { ...d.rec, result: { order: d.result.order.slice(), gain: d.result.gain } } : null;
     }
 
     /* ---------- 出牌 / 不出 (客户端意图入口) ---------- */
     /* 出牌: 校验座位轮次、牌在手里、牌型合法且压得过。合法才生效。 */
-    play(seat, cardIds) {
+    /* meta: 写进牌局记录的附注, 房间层对真人动作传 {human:true, ai:电脑的建议} */
+    play(seat, cardIds, meta) {
         const d = this.deal;
         if (!d || d.phase !== 'play') return { ok: false, error: '当前不是出牌阶段' };
         if (seat !== d.currentPlayer) return { ok: false, error: '还没轮到你' };
@@ -232,6 +257,7 @@ class GuandanEngine {
         if (!desc) return { ok: false, error: req ? '打不过上家 / 不是合法牌型' : '不是合法牌型' };
 
         // 校验通过 —— 生效
+        d.rec.moves.push({ seat, play: cards.map(cc), type: R.descText(desc), ...meta });
         p.hand = p.hand.filter(c => !ids.has(c.id));
         d.lastPlay = { player: seat, desc, cards: cards.slice() };
         d.passed.clear();
@@ -246,11 +272,12 @@ class GuandanEngine {
         return { ok: true, snapshot: this.snapshot() };
     }
 
-    pass(seat) {
+    pass(seat, meta) {
         const d = this.deal;
         if (!d || d.phase !== 'play') return { ok: false, error: '当前不是出牌阶段' };
         if (seat !== d.currentPlayer) return { ok: false, error: '还没轮到你' };
         if (!d.lastPlay) return { ok: false, error: '领出时不能不出' };
+        d.rec.moves.push({ seat, pass: true, ...meta });
         d.passed.add(seat);
         d.players[seat].lastShown = 'pass';
         this._afterAction();

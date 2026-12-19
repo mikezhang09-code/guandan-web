@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { descText } = require('../rules.js');
 
 const ROOT = path.join(__dirname, '..');
 const RULES_SRC = fs.readFileSync(path.join(ROOT, 'rules.js'), 'utf8');
@@ -29,7 +30,8 @@ class AIHost {
             'function nextActive(i){ let j=(i+1)%4, g=0; while(players[j].finished && g<4){ j=(j+1)%4; g++; } return j; }',
             ctx
         );
-        vm.runInContext('const AI_PARAMS_G = ' + JSON.stringify(loadParams()) + ';', ctx);
+        this.params = loadParams();
+        vm.runInContext('const AI_PARAMS_G = ' + JSON.stringify(this.params) + ';', ctx);
         this.ctx = ctx;
     }
 
@@ -39,6 +41,14 @@ class AIHost {
         if (!d || d.phase !== 'play' || d.players[seat].finished) return null;
         this._inject(engine);
         return vm.runInContext('aiMove(' + seat + ')', this.ctx, { filename: 'aiMove.js' });
+    }
+
+    /* 牌局记录用: AI 在这个局面会怎么出, 格式与单机 glogSuggest 相同; 算不出来返回 null, 绝不影响出牌 */
+    suggestion(engine, seat) {
+        try {
+            const m = this.decide(engine, seat);
+            return m ? { play: m.cards.map(c => c.joker ? 'J' + c.joker : c.suit + c.rank), type: descText(m.desc) } : 'pass';
+        } catch (err) { console.error('[ai] 记录建议失败:', err && err.message); return null; }
     }
 
     /* 提示候选(与单机 onHint 同口径): 同一手牌去重, 第一条是 AI 自己会出的那手, 之后由小到大。

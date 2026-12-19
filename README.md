@@ -54,13 +54,14 @@
 | `online/shengji.html` | 升级联机页（抢主 / 埋底 / 甩牌 / 抠底结算，按服务端脱敏视图渲染） |
 | `help.html` | 规则与实例（掼蛋 / 升级 标签页切换） |
 | `theme.css` / `theme.js` | 共用主题（毡影 / 墨玉）与横竖屏切换 |
-| `gamelog.js` | 共用的「这手不对」导出和本地战绩统计 |
+| `gamelog.js` | 共用的「这手不对」导出、本地战绩统计和牌局历史（最近 100 局，只存本机） |
+| `replay.html` / `replay.js` | 牌局回看：逐手重放四家手牌，标出你和电脑选择不同的地方，可写备注、下载、打开文件 |
 | `sfx.js` | 共用牌桌音效：真实扑克牌录音（内联）+ 木琴质感的提示音，两个游戏共用 |
 | `voices.js` / `voices/` | 预生成的语音（由 `tools/gen_voices.py` 生成，勿手改） |
 | `rules.js` | 掼蛋共享规则层（单机页与服务端内核共用，勿手改函数体） |
 | `server/` | 联机服务端：掼蛋权威内核 `engine.js`、升级权威内核 `shengji-engine.js`（VM 装载 `shengji.html`）+ 房间 `room.js`（双游戏）+ 零依赖 WebSocket `ws.js` / `index.js` 及测试 |
 | `deploy/` | InstaBox 部署脚本（幂等启动 / 开机 hook / CI 远端重启）与部署说明 |
-| `tools/` | 规则用例测试、AI 自对战模拟、新旧 AI 对打、AI 自动调参、CI 门禁脚本、语音 / 音效生成脚本 |
+| `tools/` | 规则用例测试、牌局记录 / 回看测试、AI 自对战模拟、新旧 AI 对打、AI 自动调参、CI 门禁脚本、语音 / 音效生成脚本 |
 | `design_handoff_card_games/` | 移动端设计稿与早期的独立引擎原型（不是线上代码，规则修复没有同步过去） |
 
 ## 本地运行

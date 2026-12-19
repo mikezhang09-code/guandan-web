@@ -210,7 +210,7 @@ let prevOrder=null;                          // 上一局名次(idx数组)，决
 let pendingReturns=[], retIndex=0, returnMode=null, tributeLead=0, tributeMsgs=[];
 let playedCardsG=[];
 let recentTricksG=[];
-let GLOG=null;                 // 本局记录(只在内存里, 给「这手不对」导出用)
+let GLOG=null;                 // 本局记录: 「这手不对」导出用, 局末存进牌局历史供回看
 const cc=c=>c.joker?'J'+c.joker:c.suit+c.rank; // 本局已打出的牌(公开信息), 只用于记牌计数
 const MATCH_KEY='guandan_match_v1';
 const ACTIVE_KEY='guandan_active_v1';
@@ -301,7 +301,7 @@ function startDeal(){
   players.forEach(p=>sortHand(p.hand));
   lastPlay=null; passed.clear(); finishedOrder=[]; selected.clear(); playedCardsG=[]; recentTricksG=[];
   returnMode=null; pendingReturns=[]; retIndex=0; tributeMsgs=[];
-  GLOG={game:'guandan', startedAt:new Date().toISOString(), level:currentLevel, prevOrder, dealt:players.map(p=>p.hand.map(cc)), moves:[]};
+  GLOG={game:'guandan', startedAt:new Date().toISOString(), level:currentLevel, teamLevels:teamLevels.slice(), prevOrder, dealt:players.map(p=>p.hand.map(cc)), moves:[]};
   log('新一局开始，打 '+valueName(currentLevel)+'（'+levelOwnerText()+'）');
   if(!prevOrder){
     currentPlayer=Math.floor(Math.random()*4); glogStartPlay(currentPlayer); saveActiveG(); log('首局由 '+NAMES[currentPlayer]+' 先出'); renderAll();
@@ -436,7 +436,7 @@ function afterAction(){
   currentPlayer=nextActive(currentPlayer); saveActiveG(); renderAll(); step();
 }
 function applyPlay(idx,cards,desc){
-  if(GLOG){ GLOG.moves.push(idx===0?{seat:idx, play:cards.map(cc), type:descText(desc), ai:GLOG._sug}:{seat:idx, play:cards.map(cc), type:descText(desc)}); GLOG._sug=undefined; }
+  if(GLOG){ GLOG.moves.push(idx===0?{seat:idx, play:cards.map(cc), type:descText(desc), human:true, ai:GLOG._sug}:{seat:idx, play:cards.map(cc), type:descText(desc)}); GLOG._sug=undefined; }
   const p=players[idx]; const ids=new Set(cards.map(c=>c.id));
   p.hand=p.hand.filter(c=>!ids.has(c.id));
   lastPlay={player:idx,desc,cards:cards.slice()};
@@ -463,7 +463,7 @@ function callOut(desc, left){
 }
 const PASS_CALLS=['不要','要不起','过','不出']; let passCallIdx=0;   // 轮换, 不用随机数(不影响模拟的随机序列)
 function applyPass(idx){
-  if(GLOG){ GLOG.moves.push(idx===0?{seat:idx, pass:true, ai:GLOG._sug}:{seat:idx, pass:true}); GLOG._sug=undefined; }
+  if(GLOG){ GLOG.moves.push(idx===0?{seat:idx, pass:true, human:true, ai:GLOG._sug}:{seat:idx, pass:true}); GLOG._sug=undefined; }
   passed.add(idx);
   players[idx].lastShown='pass';
   log(NAMES[idx]+' 不出');
@@ -490,7 +490,7 @@ function endDeal(){
   const pRank=order.indexOf(partner);                 // 0-based 名次
   const gain=[0,3,2,1][pRank];                          // 头游+队友(二游/三游/四游)
   const me=team(0)===winTeam;
-  if(GLOG) GLOG.result={order, gain};
+  if(GLOG){ GLOG.result={order, gain}; if(window.GameLog) GameLog.saveDeal({...GLOG, source:'单机', me:0, names:NAMES, aiParams:AI_PARAMS_G}); }
   recordStatsG(me, gain);
   const sideName=t=>t===0?'你方':'对方';
   const demote=t=>{ teamLevels[t]=2; aFails[t]=0; };    // 三打A未过, 降回2级
@@ -505,7 +505,7 @@ function endDeal(){
       msgs.push(`${sideName(winTeam)}在 A 上${gain===3?'双下':'1、3名'}，过 A 获胜！`);
       Sound.play(me?'victory':'defeat');
       msgs.push(levelLadderHtml()); clearMatch(); recordMatchG(me);
-      showOverlay(title,msgs.join('<br>'),()=>newGame(true),'再来一局');
+      showOverlay(title,msgs.join('<br>')+dealActionsHtml(),()=>newGame(true),'再来一局');
       return;
     }
     aFails[winTeam]++;                                   // 1、4名 → 打A未过
@@ -526,7 +526,7 @@ function endDeal(){
   title=(me?'本局你方头游':'本局对方头游')+' — 下局打 '+valueName(currentLevel);
   Sound.play(me?'win':'lose');
   msgs.push(levelLadderHtml());
-  showOverlay(title,msgs.join('<br>'),()=>{ prevOrder=order; saveMatch(); startDeal(); },'下一局');
+  showOverlay(title,msgs.join('<br>')+dealActionsHtml(),()=>{ prevOrder=order; saveMatch(); startDeal(); },'下一局');
 }
 
 /* ============================ 人类操作 ============================ */
@@ -779,6 +779,7 @@ function glogSuggest(){                    // 你出牌前, 先记下 AI 在同�
   if(!GLOG) return;
   try{ const m=aiMove(0); GLOG._sug = m ? {play:m.cards.map(cc), type:descText(m.desc)} : 'pass'; }catch(e){ GLOG._sug=null; }
 }
+const dealActionsHtml=()=>window.GameLog?GameLog.dealActions(''):'';   // 结算弹窗里的回看 / 下载按钮
 function recordStatsG(me, gain){
   if(!window.GameLog) return;
   const st=GameLog.loadStats(STATS_KEY_G, STATS_DEF_G);

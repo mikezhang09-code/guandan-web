@@ -14,6 +14,7 @@ Node scripts in `tools/` that load the game's inline script into a `vm` sandbox 
 ```bash
 python3 -m http.server 8000          # then open http://localhost:8000
 node tools/test_rules.js             # hand-built rule cases (exit 1 on any failure)
+node tools/test_replay.js            # deal records replay to the same ending
 node tools/check_simulations.js 30   # CI gate: seeded AI-vs-AI deals for both games
 node tools/simulate_guandan.js 300   # metrics, HEAD vs working tree side by side
 node tools/simulate_shengji.js 300
@@ -60,6 +61,7 @@ the rule tests and the simulation gate on PRs and pushes to `main`, but there is
 | `help.html` | Illustrated rules for both games (tab-switched, `showTab('guandan'|'shengji')`) |
 | `voices.js` | Generated manifest (`window.VOICE_PHRASES`, `window.VOICE_BASE`) — **do not hand-edit** |
 | `gamelog.js` | `window.GameLog`: JSON download for the ⚑ report button + localStorage stats helpers. Games keep a per-deal in-memory log (`GLOG` / `SLOG`: dealt cards or deck order, declarations, bury, every move, the AI suggestion at each human move) and guard every GameLog call with `if(window.GameLog)` so the headless tests/sims, which load only the inline script, are unaffected |
+| `replay.html` / `replay.js` | Deal replay + download. `Replay.build(record)` (pure, tested by `tools/test_replay.js`) expands a finished-deal record into frames |
 | `sfx.js` | Shared SFX engine (`window.SFX`) used by both games' `Sound.play`/`dealSequence`. Card sounds are CC0 Kenney recordings inlined as base64 MP3 on the single `  var DATA = …;` line (regenerate with `tools/gen_sfx.py`, needs numpy + ffmpeg); the playback code below it is hand-written and safe to edit. Cues (win/lose/warn…) are synthesized marimba notes on a C-major pentatonic, through a compressor bus with a short reverb send |
 | `voices/<seat>/<index>.mp3` | Pre-rendered TTS clips; `seat` 0-3 maps to a distinct voice, `index` is the phrase's position in `VOICE_PHRASES` |
 | `tools/gen_voices.py` | Regenerates `voices/` + `voices.js` via Baidu TTS (needs `BAIDU_TTS_API_KEY`/`BAIDU_TTS_SECRET_KEY`) |
@@ -142,6 +144,10 @@ pushes a per-seat redacted view. Run all `server/test_*.js` after any change her
 - The lobby's open-room list is `online/rooms.js` polling `{type:'rooms'}` → `RoomManager.openRooms()`; it must use the same
   seat rule as `Room.join` (`freeSeats`). Rooms are listed by default; `hidden` rooms (checkbox at creation) are
   joinable by code only.
+- Finished deals are recorded for replay (single-player: `GLOG`/`SLOG` → `GameLog.saveDeal`; online: engine `record()` →
+  `Room.lastRecord`, fetched by the client with `{type:'record'}`). Human moves carry `human:true` and `ai` (what the AI would have
+  played). Records hold all four hands, so `record()` must stay null until the deal is over. Changing the format means
+  updating `replay.js` and keeping old files readable.
 - `online/net.js` owns the socket: every message expects a reply within 8s or it reconnects, so every server command
   must answer with a push, a reply or an error.
 

@@ -384,3 +384,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* 结算弹窗里的「回看本局 / 下载本局」 */
+.deal-actions { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+.deal-actions button { font-size: 12.5px; padding: 8px 12px; }

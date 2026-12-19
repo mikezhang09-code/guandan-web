@@ -154,7 +154,7 @@
         <button id="btnJoin" class="ghost" style="flex:0 0 auto">加入</button>
       </div>
       <div class="gd-conn" id="lobbyConn">连接中…</div>
-      <div class="gd-tip">提示：单机版仍在首页，一人对三 AI 的玩法完全保留。</div>
+      <div class="gd-tip"><a href="../replay.html" style="color:var(--accent)">🎞 牌局回看与下载</a></div>
     </div>
   </div>
 
@@ -185,6 +185,7 @@
 </div>
 
 <script src="../game-ui.js"></script>
+<script src="../gamelog.js"></script>
 <script src="../sfx.js"></script>
 <script src="../voices.js"></script>
 <script src="sound.js"></script>
@@ -213,6 +214,7 @@
   var view = null;
   var selected = new Set();
   var screen = 'lobby';
+  var recordAsked = false;     // 本局的完整记录已向服务端要过
   var resultShown = false;
   var sortMode = 'trump';
   var declareDeadline = 0, declareTicker = null, lastDeclSig = '', hadDeclaration = false, lastPhase = '';
@@ -224,6 +226,9 @@
   function adoptView(v) {
     if (v.phase !== lastViewPhase) { selected.clear(); lastViewPhase = v.phase; }
     view = v; pruneSelection();
+    /* 本局打完: 取回完整记录存到本机, 供回看和下载 */
+    if (v.phase === 'over') { if (!recordAsked) recordAsked = send({ type: 'record' }); }
+    else if (recordAsked) { recordAsked = false; GameLog.forgetLatest(); }
   }
   /* 首局无人亮主 → 服务端按竞赛规则重洗重抓: 重置亮主播报状态并提示 */
   function noteRedeal(v) {
@@ -311,8 +316,13 @@
   }
 
   /* ---------- 消息处理 ---------- */
+  function saveRecord(r) {
+    r.names = r.names.map(function (n, s) { return n || '电脑·' + ['你', '右家', '对家', '左家'][(s - r.me + 4) % 4]; });
+    GameLog.saveDeal(r);
+  }
   function handle(m) {
     if (m.type === 'rooms') { rooms.render(m.rooms || []); return; }   // 列表轮询的回音, 不能解开别的操作的锁
+    if (m.type === 'record') { if (m.record) saveRecord(m.record); return; }
     pending = false;
     if (m.type === 'created' || m.type === 'joined') $('waitHidden').style.display = m.hidden ? '' : 'none';
     switch (m.type) {
@@ -368,7 +378,7 @@
 
   /* 离开 / 会话失效: 清掉所有牌桌状态 */
   function resetTable() {
-    view = null; selected.clear(); resultShown = false; pending = false;
+    view = null; selected.clear(); resultShown = false; pending = false; recordAsked = false;
     CardTableUI.hideOverlay();
     lastViewPhase = ''; lastRedeal = 0; lastThrowSeq = -1; confirmed = []; syncDeclareClock(null);
   }
@@ -678,7 +688,7 @@
       + '底牌：' + ((view.kitty || []).map(cardName).join(' ') || '无') + '<br>'
       + '级别：你方 ' + levelText(r.teamLevels[mySeat % 2]) + ' · 对方 ' + levelText(r.teamLevels[(mySeat + 1) % 2]);
     if (!r.gameOver) body += '<br>下局庄家：' + esc(r.declarerSeat === mySeat ? '你' : nameOf(r.declarerSeat));
-    body += '</div>';
+    body += '</div>' + GameLog.dealActions('../');
     CardTableUI.showOverlay(title, body, function () {
       if (r.gameOver) { leaveRoom(); return; }
       // 断线时点了没发出去: 下次推送再弹一次, 不能让玩家卡在没有按钮的结算画面

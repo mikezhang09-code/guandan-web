@@ -43,6 +43,8 @@ class Room {
         this._timer = null;                       // 下一步自动动作
         this.confirmed = new Set();               // 升级抢主窗口: 已点"看好了"的座位
         this._declSig = '';
+        this.lastRecord = null;                   // 最近打完的一局(回看 / 下载)
+        this._recorded = false;
         this.ai = opt.ai || new AIHost();
         this.send = opt.send || (() => {});       // (seat, msg) => void, 由上层注入
         this.onEvent = opt.onEvent || (() => {}); // (evt) => void, 房间生命周期事件(日志/清理)
@@ -170,17 +172,45 @@ class Room {
     play(token, cardIds) {
         const seat = this.seatOf(token);
         if (seat < 0) return { ok: false, error: '不在房间中' };
-        const r = this.engine.play(seat, cardIds);
+        const r = this.engine.play(seat, cardIds, this._humanMeta(seat));
         // 真人动作后必须继续托管: 否则轮次停在下一个空位/AI 座位, 全桌静止。
         if (r.ok) this.autoDrive();
         else this.pushSeat(seat);
         return r;
     }
 
+    /* 真人动作的记录附注: 掼蛋在这里算 AI 建议, 升级由内核自己算 */
+    _humanMeta(seat) {
+        if (this.game === 'shengji') return true;
+        const d = this.engine.deal;
+        if (!d || d.phase !== 'play' || d.currentPlayer !== seat) return undefined;   // 反正会被内核拒绝
+        return { human: true, ai: this.ai.suggestion(this.engine, seat) };
+    }
+
+    /* 最近打完的一局的完整记录(四家手牌、每一手); 正在打的这局绝不给 */
+    record(token) {
+        const seat = this.seatOf(token);
+        if (seat < 0) return { ok: false, error: '不在房间中' };
+        this.send(seat, { type: 'record', record: this.lastRecord ? { ...this.lastRecord, me: seat } : null });
+        return { ok: true };
+    }
+
+    _keepRecord() {
+        const d = this.engine.deal;
+        if (!d || d.phase !== 'over') { this._recorded = false; return; }
+        if (this._recorded) return;
+        this._recorded = true;
+        const rec = this.engine.record();
+        if (rec) this.lastRecord = {
+            ...rec, id: `${this.game}-${this.code}-${Date.parse(rec.startedAt)}`, format: 2, endedAt: new Date().toISOString(), source: '联机',
+            names: this.seats.map(s => s ? s.name : null), aiParams: this.game === 'guandan' ? this.ai.params : undefined
+        };
+    }
+
     pass(token) {
         const seat = this.seatOf(token);
         if (seat < 0) return { ok: false, error: '不在房间中' };
-        const r = this.engine.pass(seat);
+        const r = this.engine.pass(seat, this._humanMeta(seat));
         if (r.ok) this.autoDrive();
         else this.pushSeat(seat);
         return r;
@@ -349,6 +379,7 @@ class Room {
 
     afterAction() {
         const d = this.engine.deal;
+        this._keepRecord();
         if (d && d.phase === 'over' && this.engine.matchOver && !this._matchOverSent) {
             this._matchOverSent = true;
             this.onEvent({ type: 'matchOver', room: this.code, winner: this.engine.winner });

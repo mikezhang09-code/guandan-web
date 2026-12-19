@@ -1,6 +1,7 @@
 /* 对局反馈与战绩(两个游戏共用)。
    - 「⚑ 这手不对」: 把本局到目前为止的完整记录(发牌、每一步、你出牌时 AI 的建议)和当前局面导出成 JSON 文件,
-     发给开发者做测试用例。记录只在内存里, 每局重新开始, 不上传任何地方。
+     发给开发者做测试用例。不上传任何地方。
+   - 牌局历史: 每局打完自动存进本机 localStorage(最近 DEALS_MAX 局), 供 replay.html 回看和下载; 不上传任何地方。
    - 「📊 战绩」: 只在本机 localStorage 里记几个累计数字。 */
 (function (root) {
   function stamp() {
@@ -28,5 +29,40 @@
       rows.map(r => `<tr><td style="padding:3px 14px 3px 0;opacity:.75">${r[0]}</td><td style="padding:3px 0"><b>${r[1]}</b></td></tr>`).join('') +
       '</table>';
   }
-  root.GameLog = {download, loadStats, saveStats, clearStats, pct, table};
+  /* ---- 牌局历史 ---- */
+  const DEALS_KEY = 'deal_history_v1', DEALS_MAX = 100;
+  let latest = null;                        // 本页最近存下的一局(存储被禁用时也还能下载)
+  function listDeals() {                    // 新的在前
+    try { const v = JSON.parse(localStorage.getItem(DEALS_KEY)); return Array.isArray(v) ? v.filter(d => d && d.id) : []; } catch (e) { return []; }
+  }
+  function writeDeals(list) {
+    for (let a = list.slice(0, DEALS_MAX); ; a = a.slice(0, Math.floor(a.length * .7))) {   // 存满了就丢最旧的
+      try { localStorage.setItem(DEALS_KEY, JSON.stringify(a)); return a.length > 0 || !list.length; } catch (e) { if (!a.length) return false; }
+    }
+  }
+  /* 同一 id 再存一次(联机重连、改备注)是覆盖; 已写的备注保留 */
+  function saveDeal(rec) {
+    const r = Object.assign({format: 2, endedAt: new Date().toISOString()}, rec);
+    delete r._sug;
+    r.id = r.id || r.game + '-' + r.startedAt;
+    const list = listDeals(), i = list.findIndex(d => d.id === r.id);
+    if (i >= 0) { if (list[i].notes && !r.notes) r.notes = list[i].notes; list[i] = r; } else list.unshift(r);
+    latest = r;
+    return writeDeals(list);
+  }
+  const removeDeal = id => writeDeals(listDeals().filter(d => d.id !== id));
+  const clearDeals = () => { try { localStorage.removeItem(DEALS_KEY); } catch (e) {} };
+  const downloadDeal = rec => download(rec.game + '-deal', rec);
+  const downloadDeals = list => download('deals-' + list.length, {format: 2, kind: 'deals', exportedAt: new Date().toISOString(), deals: list});
+  /* 结算弹窗里的两个按钮; base 是 replay.html 的相对路径前缀 */
+  function dealActions(base) {
+    return '<div class="deal-actions"><button type="button" class="ghost" onclick="GameLog.openLatest(\'' + (base || '') + '\')">🎞 回看本局</button>' +
+      '<button type="button" class="ghost" onclick="GameLog.downloadLatest()">⬇ 下载本局</button></div>';
+  }
+  const notReady = () => { const ui = root.CardTableUI; if (ui) ui.toast('本局记录还没准备好，稍等一下再点', 'info', 1800); };
+  function openLatest(base) { if (latest) root.open(base + 'replay.html#' + encodeURIComponent(latest.id), '_blank'); else notReady(); }
+  function downloadLatest() { if (latest) downloadDeal(latest); else notReady(); }
+  const forgetLatest = () => { latest = null; };
+  root.GameLog = {download, loadStats, saveStats, clearStats, pct, table,
+    listDeals, saveDeal, removeDeal, clearDeals, downloadDeal, downloadDeals, dealActions, openLatest, downloadLatest, forgetLatest};
 })(window);

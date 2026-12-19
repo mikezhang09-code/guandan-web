@@ -312,6 +312,13 @@ class ShengjiEngine {
         }
     }
 
+    /* 本局完整记录(含四家的牌), 打完才给: 牌局中交出去等于把别家手牌告诉客户端 */
+    record() {
+        if (this.deal.phase !== 'over') return null;
+        const json = this._run('JSON.stringify(SLOG)');
+        return json ? JSON.parse(json) : null;
+    }
+
     _result() {
         const o = this._get('__overlay');
         /* endDeal 已把 declarerTeam/declarerSeat 换成"下一局的庄", 本局的庄闲与罚分要用结算前的快照。
@@ -405,7 +412,7 @@ class ShengjiEngine {
             const picked=d.hand.filter(c=>ids.has(c.id));
             if(picked.length!==8) return {ok:false,error:'牌不在手里'};
             kitty=picked.slice();
-            if(SLOG) SLOG.buried=kitty.map(cc);
+            if(SLOG){ SLOG.buryHuman=true; SLOG.buryAi=buryPicks(${seat}).map(cc); SLOG.buried=kitty.map(cc); }
             d.hand=d.hand.filter(c=>!ids.has(c.id)); sortHand(d.hand);
             selected.clear(); startPlay();
             return {ok:true};
@@ -461,7 +468,8 @@ class ShengjiEngine {
     }
 
     /* ---------- 出牌意图(权威校验) ---------- */
-    play(seat, cardIds) {
+    /* human: 真人出的牌, 记录里附上 AI 在同一局面的建议(AI 动作不附) */
+    play(seat, cardIds, human = false) {
         if (this.deal.phase !== 'play') return {ok: false, error: '当前不是出牌阶段'};
         const cur = this.deal.currentPlayer;
         if (seat !== cur) return {ok: false, error: '还没轮到你'};
@@ -494,6 +502,7 @@ class ShengjiEngine {
                     if(!tw.ok) return {ok:false,error:tw.why||'不是合法甩牌'};
                     const fail=throwBeatable(cards,tw.group,seat);
                     if(fail){
+                        if(${!!human}) sjSuggest(seat);
                         // 与单机一致: 甩牌失败强制打出被压的那一手并罚分, 而不是退回让玩家重试
                         const pen=throwFailed(seat,cards,fail);
                         commit(seat,fail);
@@ -501,6 +510,7 @@ class ShengjiEngine {
                     }
                 }
             }
+            if(${!!human}) sjSuggest(seat);
             commit(seat,cards);
             return {ok:true};
         })()`);

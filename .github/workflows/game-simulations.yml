@@ -22,6 +22,8 @@ jobs:
         run: node tools/test_rules.js
       - name: Run online voice tests
         run: node tools/test_online_sound.js
+      - name: Run deal record / replay tests
+        run: node tools/test_replay.js
       - name: Run online server tests
         run: |
           node server/test_engine.js
