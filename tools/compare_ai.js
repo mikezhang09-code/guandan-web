@@ -21,6 +21,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { inlineRules } = require('./rules_inline');
 
 const GAMES = {
     guandan: {
@@ -46,6 +47,7 @@ const GAMES = {
 
 /* ---------- 源码处理 ---------- */
 function gameScript(html, label) {
+    html = inlineRules(html);
     const blocks = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)]
         .map(m => m[1]).filter(b => b.includes('function newGame'));
     if (blocks.length !== 1) throw new Error(`找不到 ${label} 的内联游戏脚本`);

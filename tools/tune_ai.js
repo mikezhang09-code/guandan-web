@@ -22,6 +22,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { inlineRules } = require('./rules_inline');
 
 // 每个参数可取的值(按顺序, 爬山时每次挪一格)。不在 SPACE 里的参数保持默认值不调。
 const SPACE_G = {
@@ -46,6 +47,7 @@ const SPACE_S = {
 };
 
 function gameScript(html) {
+    html = inlineRules(html);
     const blocks = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).filter(b => b.includes('function newGame'));
     if (blocks.length !== 1) throw new Error('找不到内联游戏脚本');
     return blocks[0];

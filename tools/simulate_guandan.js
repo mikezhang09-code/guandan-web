@@ -5,6 +5,7 @@
 const fs = require('fs');
 const vm = require('vm');
 const cp = require('child_process');
+const { inlineRules } = require('./rules_inline');
 
 const games = Math.max(1, Number(process.argv[2] || 100));
 
@@ -14,6 +15,7 @@ function sourceFrom(ref) {
 }
 
 function gameScript(html) {
+  html = inlineRules(html);
   const blocks = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)]
     .map(match => match[1])
     .filter(block => block.includes('function newGame'));

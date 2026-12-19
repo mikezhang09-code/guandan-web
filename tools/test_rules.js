@@ -6,12 +6,14 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { inlineRules } = require('./rules_inline');
 
 const root = path.resolve(__dirname, '..');
 const gdPath = process.argv[2] || path.join(root, 'guandan.html');
 const sjPath = process.argv[3] || path.join(root, 'shengji.html');
 
 function gameScript(html, label) {
+    html = inlineRules(html);
     const blocks = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)]
         .map(m => m[1]).filter(b => b.includes('function newGame'));
     if (blocks.length !== 1) throw new Error(`Could not locate ${label} inline script`);
