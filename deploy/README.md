@@ -44,7 +44,7 @@ curl -sS -X POST $API/exec -H "X-API-Key: $IBK" -H 'Content-Type: application/js
 
 流程：打包 → **激活机器**（见下）→ 上传 tar.gz → 解压重启 → 公网健康检查。
 
-**关键：部署前必须先激活 InstaBox**（Mike 实测踩坑）。exec/files 只能唤醒"自己 idle 暂停"的机器；手动暂停/停止或 max-run 后必须 resume/start，且 resume 进行中 exec 会撞 409。workflow 里的激活步骤：GET 状态 → 按状态 POST `start`/`resume`/`wake` → POST `/connections`（SSH 证书请求，需 `Idempotency-Key`，会等 resume 完成；409 用递增幂等键重试）→ exec 轮询确认就绪。
+**关键：部署前必须先激活 InstaBox**（Mike 实测踩坑）。exec/files 只能唤醒"自己 idle 暂停"的机器；手动暂停/停止或 max-run 后必须 resume/start，且 resume 进行中 exec 会撞 409。workflow 里的激活步骤：GET 状态 → 按状态 POST `start`/`resume`/`wake` → POST `/connections`（SSH 证书请求，需 `Idempotency-Key`，会等 resume 完成；409 换幂等键重试，键里必须带 `GITHUB_RUN_ID`：固定的键在以前的部署里用过就会一直 409，曾因此用尽 20 次重试）→ exec 轮询确认就绪。
 
 远端重启脚本用 `deploy/remote-update.sh` 经 base64 编码后通过 exec 传入执行——避免多行脚本在 YAML/JSON/引号间的解析陷阱。踩过的坑：精简镜像无 `fuser`/`lsof`，改 `pkill -f "node .*server/index.js"`。
 

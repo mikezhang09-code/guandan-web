@@ -64,16 +64,19 @@ jobs:
           import json, os
           print(json.dumps({'publicKey': os.environ['PUBKEY'], 'ttlSeconds': 300}))
           " > /tmp/conn_body.json
-          # wake 可能正在进行，409 operation_conflict 可重试；每次换幂等键避免冲突
+          # wake 可能正在进行，409 operation_conflict 可重试；每次换幂等键避免冲突。
+          # 幂等键必须带上本次运行的编号: 公钥每次都是新生成的, 重用以前部署用过的键会被当成
+          # "同键不同内容"一直 409(曾因固定用 guandan-activate-1..20, 部署 20 次后键全部用尽而必败)
           CONN_OK=0
           for i in $(seq 1 20); do
-            if curl -fsS --max-time 60 \
+            if curl -sS --fail-with-body --max-time 60 \
                 -X POST "$API/connections" -H "X-API-Key: $IBK" \
-                -H "Idempotency-Key: guandan-activate-$i" \
-                -H "Content-Type: application/json" --data-binary @/tmp/conn_body.json -o /dev/null; then
+                -H "Idempotency-Key: guandan-activate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$i" \
+                -H "Content-Type: application/json" --data-binary @/tmp/conn_body.json -o /tmp/conn_resp.json; then
               echo "SSH activated on attempt $i"; CONN_OK=1; break
             fi
-            echo "connection attempt $i failed (machine may be waking), retrying"; sleep 5
+            # 只有失败响应才打印(成功响应里是证书), 方便看清 409 的真正原因
+            echo "connection attempt $i failed: $(head -c 300 /tmp/conn_resp.json 2>/dev/null)"; sleep 5
           done
           [ "$CONN_OK" = "1" ] || { echo "SSH activation failed"; exit 1; }
 
