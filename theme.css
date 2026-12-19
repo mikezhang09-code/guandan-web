@@ -74,11 +74,12 @@ body {
   position: fixed; top: 100%; left: 0; width: 100vh; width: 100svh; height: 100vw; min-height: 0;
   transform-origin: left top; transform: rotate(-90deg);
 }
+[data-rotate-hack="cw"] #board, [data-rotate-hack="ccw"] #board { overflow-y: auto; }
 
 /* ---------- header ---------- */
 .cg-header { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; }
 .cg-icon-btn {
-  border: none; background: var(--chip-bg); color: var(--ink); width: 32px; height: 32px;
+  border: none; background: var(--chip-bg); color: var(--ink); width: 44px; height: 44px;
   border-radius: 9px; font-size: 15px; display: flex; align-items: center; justify-content: center;
   flex: 0 0 auto; cursor: pointer; text-decoration: none; font-family: var(--font-body);
 }
@@ -100,7 +101,7 @@ body {
   color: var(--ink); font-family: var(--font-body); font-size: 11.5px; line-height: 1.35;
   text-align: center; transition: border-color .15s, color .15s, background .15s;
 }
-.cg-coach.warn { color: var(--card-red); border-color: rgba(229,72,77,.55); background: rgba(229,72,77,.1); }
+.cg-coach.warn { color: #ffb9af; border-color: rgba(229,72,77,.55); background: rgba(50,12,15,.88); }
 .cg-event {
   min-height: 16px; padding: 0 14px 3px; color: var(--sub); font-family: var(--font-body);
   font-size: 10px; line-height: 1.3; text-align: center; white-space: nowrap; overflow: hidden;
@@ -130,7 +131,8 @@ body {
 .cont-line { display: block; margin-top: 6px; font-size: 11.5px; font-weight: 700; color: var(--accent); }
 
 /* ---------- table ---------- */
-.cg-table { position: relative; flex: 1; min-height: 0; }
+/* Keep absolutely positioned seats/piles apart; short screens can scroll to the controls. */
+.cg-table { position: relative; flex: 1 0 240px; min-height: 240px; }
 .cg-center {
   position: absolute; top: 45%; left: 50%; transform: translate(-50%,-50%); z-index: 1;
   text-align: center; pointer-events: none; font-family: var(--font-display);
@@ -209,7 +211,7 @@ body {
    one; :first-child (the overall first card) resets to 0 so the fan doesn't start off-center.
    Landscape: one fanned, overlapping, horizontally-scrolling row (there's enough width there for
    that to actually work, and it reads better than a wrapped grid at that aspect). */
-#hand-area { flex: 0 0 auto; background: linear-gradient(to top, rgba(0,0,0,.4), transparent); padding-bottom: 4px; }
+#hand-area { flex: 0 0 auto; background: linear-gradient(to top, rgba(0,0,0,.4), transparent); padding-bottom: max(4px, env(safe-area-inset-bottom, 0px)); }
 #hand {
   display: flex; flex-wrap: wrap; overflow: visible; align-items: flex-start;
   justify-content: center; padding: 14px 14px 4px; gap: 10px 0;
@@ -268,7 +270,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   opacity: 0; transition: opacity .16s ease, transform .16s ease;
 }
 .cg-toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-.cg-toast.warn { border-color: var(--card-red); color: var(--card-red); }
+.cg-toast.warn { border-color: var(--card-red); color: #ffb9af; }
 .cg-toast.info { border-color: var(--accent); color: var(--accent); }
 
 /* ---------- overlay ---------- */
@@ -280,7 +282,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .cg-modal {
   width: 100%; max-width: 320px; background: var(--panel); border: 1px solid var(--panel-edge);
   border-radius: 20px; padding: 24px 22px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,.5);
+  max-height: calc(100% - 16px); overflow-y: auto;
 }
+.cg-modal a { color: var(--accent); }
 .cg-modal h2 { margin: 0 0 12px; font-family: var(--font-display); font-weight: var(--title-weight); font-size: 19px; color: var(--ink); }
 .cg-modal #ovBody { font-family: var(--font-body); font-size: 12.5px; color: var(--sub); line-height: 1.6; }
 .cg-modal button { margin-top: 18px; }
@@ -296,17 +300,16 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 [data-orient="landscape"] .mini { width: 27px; height: 38px; }
 [data-orient="landscape"] .seat#seat1 { right: 4%; }
 [data-orient="landscape"] .seat#seat3 { left: 4%; }
-/* landscape is the tightest case for vertical space (a real phone's short axis, further eaten
-   into by the browser's own toolbar) -- shrink every fixed-size chrome band so .cg-table (the
-   only flexible one) is less likely to ever need to shrink to 0, which is what pushed the
-   controls/play-button out of the visible area on a real iPhone 15 in landscape. */
+/* Compact secondary bands in landscape, while preserving touch targets and a usable table.
+   On short viewports the board scrolls instead of letting seats and played cards collapse. */
 [data-orient="landscape"] .cg-header { padding: 6px 10px 3px; gap: 6px; }
-[data-orient="landscape"] .cg-icon-btn { width: 28px; height: 28px; font-size: 13px; }
+[data-orient="landscape"] .cg-icon-btn { width: 44px; height: 44px; font-size: 13px; }
+[data-orient="landscape"] .cg-table { flex-basis: 200px; min-height: 200px; }
 [data-orient="landscape"] .cg-info { padding: 0 12px 3px; min-height: 0; font-size: 11px; }
 [data-orient="landscape"] .cg-coach { min-height: 24px; margin-bottom: 1px; padding: 4px 10px; font-size: 10.5px; }
 [data-orient="landscape"] .cg-event { min-height: 13px; padding-bottom: 1px; font-size: 9px; }
 [data-orient="landscape"] .cg-phase { padding-bottom: 2px; }
-[data-orient="landscape"] #hand-area { padding-bottom: 2px; }
+[data-orient="landscape"] #hand-area { padding-bottom: max(2px, env(safe-area-inset-bottom, 0px)); }
 [data-orient="landscape"] #hand { padding: 10px 10px 2px; }
 [data-orient="landscape"] .cg-palette { padding: 2px 12px 0; }
 [data-orient="landscape"] .cg-palette-hint { margin-bottom: 3px; }

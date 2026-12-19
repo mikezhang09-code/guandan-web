@@ -64,7 +64,7 @@
     </div>
   </div>
 
-  <div id="overlay"><div class="cg-modal">
+  <div id="overlay" role="dialog" aria-modal="true" aria-labelledby="ovTitle" aria-describedby="ovBody"><div class="cg-modal">
     <h2 id="ovTitle"></h2>
     <div id="ovBody"></div>
     <div class="cg-ov-btns"><button id="ovCancel" class="ghost" style="display:none">取消</button><button id="ovBtn">继续</button></div>
@@ -205,6 +205,7 @@ const NAMES=['你','右家','对家','左家'];   // 出牌逆时针: 你 → �
 let players=[], currentLevel=2, teamLevels=[2,2], aFails=[0,0];  // aFails: 各队"打A未过"次数(三打A)
 let currentPlayer=0, lastPlay=null, passed=new Set(), finishedOrder=[], gameOver=false;
 let selected=new Set();
+let aiTimer=null, helpPaused=false, pausedAction=null, overlayReturnFocus=null;
 let prevOrder=null;                          // 上一局名次(idx数组)，决定进贡
 let pendingReturns=[], retIndex=0, returnMode=null, tributeLead=0, tributeMsgs=[];
 let playedCardsG=[];
@@ -291,6 +292,8 @@ function showQuickStart(){
   return true;
 }
 function startDeal(){
+    if(aiTimer){ clearTimeout(aiTimer); aiTimer=null; }
+    helpPaused=false; pausedAction=null;
   Sound.dealSequence();
   const deck=shuffle(makeDeck());
   players=[0,1,2,3].map(i=>({idx:i,hand:[],finished:false,lastShown:null}));
@@ -404,7 +407,9 @@ function step(){
   if(players[currentPlayer].finished){ currentPlayer=nextActive(currentPlayer); return step(); }
   if(currentPlayer===0){ renderAll(); updateButtons(); return; }
   renderAll(); updateButtons();
-  setTimeout(()=>{
+  aiTimer=setTimeout(()=>{
+    aiTimer=null;
+    if(helpPaused){ pausedAction=()=>step(); return; }
     const mv=aiMove(currentPlayer);
     if(mv) applyPlay(currentPlayer,mv.cards,mv.desc); else applyPass(currentPlayer);
     afterAction();
@@ -641,7 +646,10 @@ function renderSeat(i){
   else if(Array.isArray(p.lastShown)){ p.lastShown.forEach(c=>pl.appendChild(cardEl(c,'mini'))); }
 }
 function renderHand(){
-  const h=document.getElementById('hand'); h.innerHTML='';
+  const h=document.getElementById('hand');
+  const focusedId=document.activeElement && document.activeElement.closest && document.activeElement.closest('#hand')
+    ? document.activeElement.dataset.cardId : null;
+  h.innerHTML='';
   // 还贡时把还不出去的牌(王/百搭/大于10)压暗, 省得玩家靠试错找合法牌
   const legal=returnMode ? new Set(returnCandidates(players[0].hand).map(c=>c.id)) : null;
   players[0].hand.forEach(c=>{
@@ -649,10 +657,12 @@ function renderHand(){
     if(isSelected) el.classList.add('sel');
     if(legal && !legal.has(c.id)) el.classList.add('dim');
     el.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    el.dataset.cardId=c.id;
     el.onclick=()=>toggleCard(c.id);
     el.ondblclick=()=>selectMateGroupG(c.id);
     h.appendChild(el);
   });
+  if(focusedId){ const next=h.querySelector(`[data-card-id="${focusedId}"]`); if(next) next.focus({preventScroll:true}); }
 }
 function openContextHelp(){
   const title=returnMode?'还贡怎么选？':lastPlay?'这一墩怎么跟？':'掼蛋怎么开始？';
@@ -661,7 +671,8 @@ function openContextHelp(){
     : lastPlay
       ? `上家出了「${descText(lastPlay.desc)}」。选择同样的牌型并且更大，或者按「不出」。炸弹可以压普通牌型。`
       : '你和对家是一队。点牌选中，再按「出牌」；第一局由系统随机决定谁先出。';
-  showOverlay(title, body+'<br><br><a href="help.html#guandan" target="_blank" rel="noopener">查看完整规则</a>', ()=>{}, '返回牌局');
+  pauseGameForHelp();
+  showOverlay(title, body+'<br><br>查看规则期间牌局已暂停。<br><a href="help.html#guandan" target="_blank" rel="noopener">查看完整规则</a>', resumeGameAfterHelp, '返回牌局');
 }
 function renderAll(){
   [1,2,3].forEach(renderSeat);
@@ -805,6 +816,15 @@ function reportG(){
     now:{currentPlayer, lastPlay: lastPlay?{player:lastPlay.player, type:descText(lastPlay.desc), cards:lastPlay.cards.map(cc)}:null,
          passed:[...passed], finished:finishedOrder.map(p=>p.idx), hands:players.map(p=>p.hand.map(cc)), aiWouldPlay:aiNow}});
   toast('已导出 '+name+'，把这个文件发给开发者就行','info',3600);
+}
+function pauseGameForHelp(){
+    helpPaused=true;
+    if(aiTimer){ clearTimeout(aiTimer); aiTimer=null; pausedAction=step; }
+}
+function resumeGameAfterHelp(){
+    helpPaused=false;
+    const action=pausedAction; pausedAction=null;
+    if(action) action();
 }
 
 /* ============================ 绑定 & 启动 ============================ */

@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>掼蛋 规则与实例</title>
+<title>掼蛋与升级 · 规则与实例</title>
 <style>
   * { box-sizing: border-box; }
   body { margin:0; font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
@@ -122,7 +122,7 @@
   </ul>
   <div class="ex"><span class="lbl">进贡示例</span><span id="tribGive"></span><span class="win">四游把最大的 大王 进贡给头游</span></div>
   <div class="ex"><span class="lbl">还贡示例</span><span id="tribBack"></span><span class="win">头游回一张 ≤10 的牌（如 4）给对方</span></div>
-  <div class="note">轮到<b>你</b>还贡时：点选一张不大于 10 的牌，再按「出牌」即可。</div>
+  <div class="note">轮到<b>你</b>还贡时：点选一张不大于 10 的普通牌，再按「还贡」即可。王和百搭不能还贡；可选的牌会保持明亮。</div>
 
   <h2>8. 升级与胜负</h2>
   <p>头游所在的队伍根据队友名次升级：</p>
@@ -176,7 +176,7 @@
 
   <h2>5. 跟牌规则</h2>
   <ul>
-    <li>必须<b>跟出与首家相同的花色</b>：手里有几张就得出几张该花色的牌。</li>
+    <li>跟牌<b>总张数必须与首家相同</b>。优先跟首家的花色（主牌视为一门）；本门不足时全部跟出，再用其他牌补足。</li>
     <li>首家出对子时，你若有该花色的对子，<b>必须出对子</b>。</li>
     <li>首家出拖拉机时，你若有同门、同样长的拖拉机，<b>必须出拖拉机</b>；没有就尽量用对子跟。</li>
     <li>跟甩牌时，有对子要跟够对子。</li>
@@ -213,6 +213,7 @@
     <tr><td>≥200 分</td><td>闲家升 3 级并上台；扣底翻倍后每再多 40 分再多升一级（240 分升 4 级，不封顶）</td></tr>
   </table>
   <p>级别按 <code>2 → … → A</code> 上升。某队打到 <b>A</b> 且守住（闲家不足 80），该队获胜。</p>
+  <p>庄家守住时，下一局由庄家的对家坐庄；闲家达到 80 分时，由原庄家的下家坐庄。</p>
 
   <h2>9. 操作流程</h2>
   <ul>
@@ -220,7 +221,7 @@
     <li>出牌时选牌按<b>出牌</b>；不确定就按<b>提示</b>，会帮你选一手合法牌。</li>
     <li><b>理牌</b>整理顺序（主牌排在最前并高亮）。</li>
   </ul>
-  <div class="note">本实现有一处简化：跟更长的拖拉机时不强制"短拖拉机 + 对子"的组合。其余规则与常见升级一致。</div>
+  <div class="note">本实现有一处简化：跟更长的拖拉机时不强制"短拖拉机 + 对子"的组合。其余规则与常见升级一致。游戏中的「规则」会暂停牌局；按「返回牌局」或 Escape 继续。跟牌时，上方提示会随选牌更新。</div>
   </section>
 
   <a class="back" href="index.html">← 返回首页</a>
@@ -310,6 +311,7 @@ stb.innerHTML='<tr><th>牌型</th><th>说明</th><th>实例</th></tr>';
 [['单张','一张牌',[['S9',0]]],
  ['对子','两张完全相同的牌',[['S7',0],['S7',0]]],
  ['连对（拖拉机）','同花色、点数相连的对子',[['S7',0],['S7',0],['S8',0],['S8',0]]],
+ ['甩牌','同一门多张牌；系统检查能否甩出',[['S14',0],['S13',0],['S13',0]]],
 ].forEach(([n,d,c])=>{ const tr=document.createElement('tr');
   const a=document.createElement('td'); a.innerHTML='<b>'+n+'</b>';
   const b=document.createElement('td'); b.textContent=d;
