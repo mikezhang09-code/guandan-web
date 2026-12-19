@@ -14,8 +14,8 @@ if curl -s -o /dev/null -m 2 "http://127.0.0.1:$PORT/" ; then
     echo "already running on port $PORT (pidfile=$(cat "$PIDFILE" 2>/dev/null || echo none))"
     exit 0
 fi
-# 端口没通但有残留进程占着端口 -> 按端口清理后重启
-fuser -k "${PORT}/tcp" 2>/dev/null || true
+# 端口没通但有残留进程占着端口 -> 按进程命令行清理后重启（精简镜像无 fuser/lsof）
+pkill -f "node .*server/index.js" 2>/dev/null || true
 for i in $(seq 1 20); do
     ss -ltn 2>/dev/null | grep -q ":$PORT " || break
     sleep 0.5

@@ -115,8 +115,8 @@ jobs:
           chmod +x "$APP"/*.sh
           # 停掉保活守护，避免它和 CI 重启竞态拉起旧进程
           pkill -f "bash $APP/keepalive.sh" 2>/dev/null || true
-          # 按端口杀掉占用 8081 的旧进程（最精确，不依赖 pidfile 或路径写法）
-          fuser -k 8081/tcp 2>/dev/null || true
+          # 按进程命令行杀掉旧服务（fuser/lsof 在精简镜像里没有，pkill 一定有）
+          pkill -f "node .*server/index.js" 2>/dev/null || true
           # 等端口真正释放，避免 EADDRINUSE
           for i in $(seq 1 20); do
             ss -ltn 2>/dev/null | grep -q ':8081 ' || break
