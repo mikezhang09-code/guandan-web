@@ -58,7 +58,7 @@
 | `voices.js` / `voices/` | 预生成的语音（由 `tools/gen_voices.py` 生成，勿手改） |
 | `rules.js` | 掼蛋共享规则层（单机页与服务端内核共用，勿手改函数体） |
 | `server/` | 联机服务端：掼蛋权威内核 `engine.js`、升级权威内核 `shengji-engine.js`（VM 装载 `shengji.html`）+ 房间 `room.js`（双游戏）+ 零依赖 WebSocket `ws.js` / `index.js` 及测试 |
-| `deploy/` | InstaBox 部署脚本（启动 / 保活 / 开机 hook）与部署说明 |
+| `deploy/` | InstaBox 部署脚本（幂等启动 / 开机 hook / CI 远端重启）与部署说明 |
 | `tools/` | 规则用例测试、AI 自对战模拟、新旧 AI 对打、AI 自动调参、CI 门禁脚本、语音 / 音效生成脚本 |
 | `design_handoff_card_games/` | 移动端设计稿与早期的独立引擎原型（不是线上代码，规则修复没有同步过去） |
 
@@ -79,7 +79,7 @@ python3 -m http.server 8000
 git add -A && git commit -m "..." && git push
 ```
 
-**联机版**跑在 InstaBox（一台云主机，详见 `deploy/README.md`），因为需要常驻的 WebSocket 服务，GitHub Pages 这类纯静态托管撑不起来。服务部署在持久盘 `/data/guandan-online`，单端口 `8081` 同时提供静态页面和 `/ws` 信令，公网地址形如 `https://8081-<machine-id>.instabox.tech`。部署脚本（`deploy/start-server.sh`、`keepalive.sh`、`99-guandan-boot.sh`）负责幂等启动、进程守护和开机自启。免费档有 30 分钟闲置暂停（访问 URL 自动唤醒、进程保留）和 120 分钟 max-run（进程不保留需重拉）的限制，适合朋友间偶尔开局，不适合 7×24 常驻。
+**联机版**跑在 InstaBox（一台云主机，详见 `deploy/README.md`），因为需要常驻的 WebSocket 服务，GitHub Pages 这类纯静态托管撑不起来。服务部署在持久盘 `/data/guandan-online`，单端口 `8081` 同时提供静态页面和 `/ws` 信令，公网地址形如 `https://8081-<machine-id>.instabox.tech`。部署脚本（`deploy/start-server.sh`、`99-guandan-boot.sh`）负责幂等启动与开机自启。免费档有 30 分钟闲置暂停（访问 URL 自动唤醒、进程保留）和 120 分钟 max-run（进程不保留需重拉）的限制，适合朋友间偶尔开局，不适合 7×24 常驻。**免费档禁止人为保活**（条款 2(e)(ii)），因此不部署任何 keep-alive 脚本——靠平台自身的 URL 唤醒机制即可。
 
 ## 操作
 

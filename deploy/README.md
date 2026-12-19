@@ -46,11 +46,16 @@ curl -sS -X POST $API/exec -H "X-API-Key: $IBK" -H 'Content-Type: application/js
 
 **关键：部署前必须先激活 InstaBox**（Mike 实测踩坑）。exec/files 只能唤醒"自己 idle 暂停"的机器；手动暂停/停止或 max-run 后必须 resume/start，且 resume 进行中 exec 会撞 409。workflow 里的激活步骤：GET 状态 → 按状态 POST `start`/`resume`/`wake` → POST `/connections`（SSH 证书请求，需 `Idempotency-Key`，会等 resume 完成；409 用递增幂等键重试）→ exec 轮询确认就绪。
 
-远端重启脚本用 `deploy/remote-update.sh` 经 base64 编码后通过 exec 传入执行——避免多行脚本在 YAML/JSON/引号间的解析陷阱。踩过的坑：精简镜像无 `fuser`/`lsof`，改 `pkill -f "node .*server/index.js"`；重启前先停 keepalive 避免竞态，重启后再恢复。
+远端重启脚本用 `deploy/remote-update.sh` 经 base64 编码后通过 exec 传入执行——避免多行脚本在 YAML/JSON/引号间的解析陷阱。踩过的坑：精简镜像无 `fuser`/`lsof`，改 `pkill -f "node .*server/index.js"`。
+
+### ⚠ 不要部署 keep-alive 脚本
+
+免费档条款 2(e)(ii) 禁止人为保持沙箱活跃。曾部署过 `keepalive.sh`（每 60 秒 curl 本地端口）并收到官方警告邮件，已彻底移除：从仓库删除、从线上删除进程与文件、boot hook 和 CI 重启脚本都不再拉起它。
+
+平台本来就把 idle 暂停设计成"进程与内存冻结保留，访问公网 URL 自动唤醒、原样继续"，所以**服务不需要保活也能正常用**。开机 hook 只在机器 start 时启动一次服务，不产生持续活动，合规。WS 协议层的心跳（`server/ws.js` 的 ping）属于连接保活，只在有连接时工作，与"阻止机器 idle"无关。
 
 ## 文件
 
 - `start-server.sh`：幂等启动服务（端口已通则退出，否则按进程名清理残留后启动）
-- `keepalive.sh`：进程守护，每 60 秒检查
 - `remote-update.sh`：CI 远端解压重启脚本（base64 传入执行）
-- `99-guandan-boot.sh`：开机 hook，装到 `/usr/local/lib/instabox/data-init.d/`
+- `99-guandan-boot.sh`：开机 hook，装到 `/usr/local/lib/instabox/data-init.d/`，只启动服务一次、不做循环

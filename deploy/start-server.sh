@@ -1,6 +1,6 @@
 #!/bin/bash
 # 掼蛋联机服务启动脚本（部署到 InstaBox）
-# 由 keepalive.sh 或手动调用；幂等：已在跑则不重复启动。
+# 由 boot hook 或手动调用；幂等：已在跑则不重复启动。
 set -u
 APP_DIR="/data/guandan-online"
 PORT="${GUANDAN_PORT:-8081}"

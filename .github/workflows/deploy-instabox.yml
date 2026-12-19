@@ -25,7 +25,7 @@ jobs:
           cp index.html theme.css theme.js rules.js ai-engine.js game-ui.js guandan.html shengji.html help.html /tmp/gd_deploy/
           cp online/guandan.html online/shengji.html /tmp/gd_deploy/online/
           cp server/*.js /tmp/gd_deploy/server/
-          cp deploy/start-server.sh deploy/keepalive.sh /tmp/gd_deploy/
+          cp deploy/start-server.sh /tmp/gd_deploy/
           tar -czf /tmp/guandan-online.tar.gz -C /tmp gd_deploy
           echo "archive size: $(stat -c%s /tmp/guandan-online.tar.gz) bytes"
 
