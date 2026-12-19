@@ -395,7 +395,7 @@ class ShengjiEngine {
             return this._run(`buryPicks(${seat}).map(c=>c.id)`) || [];
         }
         if (this.deal.phase !== 'play' || seat !== this.deal.currentPlayer) return [];
-        return this._run(`(()=>{
+        const ids = this._run(`(()=>{
             const seat=${seat}, pos=turnPos;
             let cards = pos===0 ? aiLead(seat) : aiFollow(seat);
             /* 复刻单机 takeTurn 的甩牌防御; aiFollow 内部已有 forcedFollow 兜底 */
@@ -407,6 +407,31 @@ class ShengjiEngine {
             }
             return cards && cards.length ? cards.map(c=>c.id) : [];
         })()`) || [];
+        // 提示必须真能出: 内核校验不过就退到一定合法的兜底, 否则玩家按提示出牌会被拒
+        if (ids.length && this._wouldAccept(seat, ids)) return ids;
+        return this._fallbackPlay(seat) || [];
+    }
+
+    /* 干跑校验: 这手牌交给 play() 会不会被接受(不改变局面) */
+    _wouldAccept(seat, ids) {
+        return this._run(`(()=>{
+            const seat=${seat}, ids=new Set(${JSON.stringify(ids)});
+            const hand=players[seat].hand;
+            const cards=hand.filter(c=>ids.has(c.id));
+            if(cards.length!==ids.size) return false;
+            const lead=trick.length? trick[0].combo : null;
+            if(lead){
+                const need=Math.min(lead.size, hand.length);
+                if(cards.length!==need) return false;
+                if(need===lead.size) return validateFollow(cards,hand,lead).ok;
+                const G=hand.filter(c=>inGroup(c,lead.group));
+                return cards.filter(c=>inGroup(c,lead.group)).length===G.length;
+            }
+            if(detectCombo(cards)) return true;
+            const tw=validateThrow(cards);
+            if(!tw.ok) return false;
+            return !throwBeatable(cards,tw.group,seat);
+        })()`);
     }
 
     /* ---------- 出牌意图(权威校验) ---------- */
@@ -510,14 +535,41 @@ class ShengjiEngine {
             if (!ids || !ids.length) {
                 // 已出完牌的座位: 单机版靠 commit(seat, []) 凑满一墩 4 家纪录
                 const handLen = this._run(`players[${seat}].hand.length`);
-                if (handLen !== 0) break;   // 有牌却无决策 -> 真异常, 停下
+                if (handLen !== 0) {
+                    // 有牌却无决策: 不能静默停住(全桌会静止), 退到一定合法的兜底出法
+                    const fb = this._fallbackPlay(seat);
+                    if (!fb) { this.lastDriveError = `座位 ${seat} 无可用出法`; break; }
+                    if (!this.play(seat, fb).ok) { this.lastDriveError = `座位 ${seat} 兜底出牌被拒`; break; }
+                    continue;
+                }
                 this._run(`commit(${seat}, []);`);
                 this._afterCommit();
                 continue;
             }
             const r = this.play(seat, ids);
-            if (!r.ok) break;   // 防御: 托管决策异常时停下, 避免死循环
+            if (!r.ok) {
+                // AI 决策被内核拒绝: 静默 break 会让全桌静止, 改用一定合法的兜底再试一次
+                const fb = this._fallbackPlay(seat);
+                if (!fb || !this.play(seat, fb).ok) {
+                    this.lastDriveError = `座位 ${seat} 出牌被拒: ${r.error}`;
+                    break;
+                }
+            }
         }
+    }
+
+    /* 一定合法的兜底出法: 领出出最小单张, 跟牌用 forcedFollow(单机同源, 保证合法) */
+    _fallbackPlay(seat) {
+        return this._run(`(()=>{
+            const seat=${seat}, hand=players[seat].hand;
+            if(!hand.length) return null;
+            if(turnPos===0 || !trick.length){
+                const c=hand.slice().sort((a,b)=>tval(a)-tval(b))[0];
+                return [c.id];
+            }
+            const f=forcedFollow(hand, trick[0].combo);
+            return f && f.length ? f.map(c=>c.id) : null;
+        })()`);
     }
 
     /* ---------- 下一局 ---------- */

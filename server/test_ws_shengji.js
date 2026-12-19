@@ -96,8 +96,16 @@ class Client {
     }
 
     // 6. 提前收官叫主窗口
-    cs[0].send({ type: 'confirmDeclare' });
-    await sleep(300);
+    // 四席真人时可能没人亮主 -> 按竞赛规则重洗重抓, 回到发牌阶段; 循环处理直到离开叫主
+    for (let attempt = 0; attempt < 4; attempt++) {
+        cs[0].send({ type: 'confirmDeclare' });
+        await sleep(300);
+        const cur = cs[0].states().slice(-1)[0];
+        if (!cur || cur.view.phase !== 'dealing') break;
+        // 重洗重抓: 补一次跳过发牌, 回到抢主窗口后再收官
+        cs[0].send({ type: 'skipDeal' });
+        await sleep(300);
+    }
     const st1 = cs[0].states().slice(-1)[0];
     check('收官后离开 declare', st1 && st1.view.phase !== 'declare', st1 && st1.view.phase);
     check('收官后主花色已定', st1 && !!st1.view.trumpSuit, st1 && st1.view.trumpSuit);

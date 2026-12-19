@@ -295,6 +295,35 @@ function testHint() {
         check('埋底提示牌合法', b.bury(b.deal.declarerSeat, hb).ok === true);
     } else check('埋底阶段(数据前提)', false, b.deal.phase);
     b.dispose();
+
+    // 提示/托管兜底: 穷举多局, 每一手提示都必须真能出(否则玩家按提示出牌会被拒)
+    let hintBad = 0, hintChecked = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+        const e2 = mk(seed);
+        const hs = [seed % 4, (seed + 1) % 4];
+        e2.isHuman = s => hs.includes(s);
+        e2.startDeal();
+        let guard = 0;
+        while (guard++ < 3000 && e2.deal.phase !== 'over') {
+            const d = e2.deal;
+            if (d.phase === 'dealing') { e2._finishDealing(); continue; }
+            if (d.phase === 'declare') { e2.finishDeclare(); continue; }
+            if (d.phase === 'bury') {
+                const s = d.declarerSeat;
+                if (hs.includes(s)) { const hb2 = e2.hint(s); if (!e2.bury(s, hb2).ok) hintBad++; }
+                else e2.autoDrive(e2.isHuman);
+                continue;
+            }
+            const cur = d.currentPlayer;
+            if (!hs.includes(cur)) { e2.autoDrive(e2.isHuman); continue; }
+            const hh = e2.hint(cur);
+            hintChecked++;
+            if (!hh.length || !e2.play(cur, hh).ok) hintBad++;
+        }
+        e2.dispose();
+    }
+    check('穷举 10 局: 每手提示都可合法打出', hintBad === 0 && hintChecked > 50,
+        'bad=' + hintBad + ' checked=' + hintChecked);
 }
 
 /* ---------- 6. 脱敏视图 ---------- */
