@@ -1,0 +1,139 @@
+name: Deploy online Guandan to InstaBox
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instabox-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build deployment archive
+        run: |
+          mkdir -p /tmp/gd_deploy/online /tmp/gd_deploy/server
+          cp index.html theme.css theme.js rules.js ai-engine.js game-ui.js guandan.html help.html /tmp/gd_deploy/
+          cp online/guandan.html /tmp/gd_deploy/online/
+          cp server/*.js /tmp/gd_deploy/server/
+          cp deploy/start-server.sh deploy/keepalive.sh /tmp/gd_deploy/
+          tar -czf /tmp/guandan-online.tar.gz -C /tmp gd_deploy
+          echo "archive size: $(stat -c%s /tmp/guandan-online.tar.gz) bytes"
+
+      - name: Activate InstaBox (wake before deploy)
+        env:
+          IBK: ${{ secrets.INSTABOX_API_KEY }}
+          MID: ${{ secrets.INSTABOX_MACHINE_ID }}
+        run: |
+          set -e
+          API="https://api.instabox.sh/v1/machines/$MID"
+          echo "=== machine state before activation ==="
+          STATE=$(curl -fsS --max-time 30 "$API" -H "X-API-Key: $IBK")
+          echo "$STATE" | python3 -c "import json,sys; d=json.load(sys.stdin); print('state:',d.get('state'),'cooldownUntil:',d.get('cooldownUntil'))"
+
+          # 手动暂停/停止的机器 exec 唤不醒，必须先 resume/start
+          ST=$(echo "$STATE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('state',''))")
+          if [ "$ST" = "stopped" ]; then
+            echo "machine stopped -> POST /start"
+            curl -fsS --max-time 60 -X POST "$API/start" -H "X-API-Key: $IBK" -o /dev/null || true
+          elif [ "$ST" = "suspended" ] || [ "$ST" = "paused" ]; then
+            echo "machine suspended -> POST /resume"
+            curl -fsS --max-time 60 -X POST "$API/resume" -H "X-API-Key: $IBK" -o /dev/null || true
+          else
+            echo "machine running -> POST /wake (covers idle auto-pause)"
+            curl -fsS --max-time 60 -X POST "$API/wake" -H "X-API-Key: $IBK" -o /dev/null || true
+          fi
+
+          # SSH 证书请求会等 resume 完成并重试，是最稳的激活信号（Mike 实测：部署前必须 SSH 激活）
+          echo "=== SSH certificate request (waits for resume) ==="
+          ssh-keygen -q -t ed25519 -f /tmp/ibk_activate_key -N '' <<< y >/dev/null 2>&1
+          PUBKEY=$(cat /tmp/ibk_activate_key.pub)
+          PUBKEY="$PUBKEY" python3 -c "
+          import json, os
+          print(json.dumps({'publicKey': os.environ['PUBKEY'], 'ttlSeconds': 300}))
+          " > /tmp/conn_body.json
+          curl -fsS --retry 5 --retry-delay 3 --max-time 120 \
+            -X POST "$API/connections" -H "X-API-Key: $IBK" \
+            -H "Idempotency-Key: guandan-deploy-activate" \
+            -H "Content-Type: application/json" --data-binary @/tmp/conn_body.json -o /dev/null
+
+          # 确认 exec 真的通了再往下走
+          echo "=== confirm exec responsive ==="
+          for i in $(seq 1 20); do
+            if curl -fsS --max-time 30 -X POST "$API/exec" -H "X-API-Key: $IBK" \
+                -H "Content-Type: application/json" -d '{"cmd":"echo READY"}' 2>/dev/null | grep -q READY; then
+              echo "machine active"; exit 0
+            fi
+            echo "attempt $i: not ready, waiting"; sleep 5
+          done
+          echo "machine did not activate"; exit 1
+
+      - name: Upload archive to InstaBox
+        env:
+          IBK: ${{ secrets.INSTABOX_API_KEY }}
+          MID: ${{ secrets.INSTABOX_MACHINE_ID }}
+        run: |
+          curl -fsS --retry 3 --max-time 120 \
+            -X PUT "https://api.instabox.sh/v1/machines/$MID/files?path=/data/guandan-online.tar.gz" \
+            -H "X-API-Key: $IBK" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @/tmp/guandan-online.tar.gz
+
+      - name: Extract and restart service
+        env:
+          IBK: ${{ secrets.INSTABOX_API_KEY }}
+          MID: ${{ secrets.INSTABOX_MACHINE_ID }}
+        run: |
+          CMD='set -e
+          APP=/data/guandan-online
+          if [ -d "$APP" ]; then
+            rm -rf /data/guandan-online.bak
+            mv "$APP" /data/guandan-online.bak
+          fi
+          mkdir -p "$APP"
+          tar -xzf /data/guandan-online.tar.gz -C /data
+          mv /data/gd_deploy/* "$APP"/ 2>/dev/null || true
+          mv /data/gd_deploy/online /data/gd_deploy/server "$APP"/ 2>/dev/null || true
+          rmdir /data/gd_deploy 2>/dev/null || true
+          chmod +x "$APP"/*.sh
+          if [ -f "$APP/server.pid" ] && kill -0 "$(cat "$APP/server.pid")" 2>/dev/null; then
+            kill "$(cat "$APP/server.pid")" 2>/dev/null || true
+            sleep 1
+          fi
+          nohup node "$APP/server/index.js" --port 8081 --host 0.0.0.0 >> "$APP/server.log" 2>&1 &
+          echo $! > "$APP/server.pid"
+          for i in $(seq 1 20); do
+            curl -s -o /dev/null -m 1 http://127.0.0.1:8081/ && { echo READY; break; }
+            sleep 0.5
+          done
+          curl -s -o /dev/null -m 2 http://127.0.0.1:8081/ || { echo "service not up"; tail -30 "$APP/server.log"; exit 1; }'
+          DEPLOY_CMD="$CMD" python3 -c "
+          import json, os
+          print(json.dumps({'cmd': os.environ['DEPLOY_CMD']}))
+          " > /tmp/exec_body.json
+          curl -fsS --retry 3 --max-time 120 \
+            -X POST "https://api.instabox.sh/v1/machines/$MID/exec" \
+            -H "X-API-Key: $IBK" \
+            -H "Content-Type: application/json" \
+            --data-binary @/tmp/exec_body.json
+
+      - name: Verify public URL
+        env:
+          PUB_URL: https://8081-agrf4u6h4dkcofu3a2x3lv3nuu.instabox.tech
+        run: |
+          for i in $(seq 1 12); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "$PUB_URL/online/guandan.html" || true)
+            if [ "$code" = "200" ]; then echo "public URL OK"; exit 0; fi
+            echo "attempt $i: HTTP $code, retrying"
+            sleep 5
+          done
+          echo "public URL not healthy"; exit 1
