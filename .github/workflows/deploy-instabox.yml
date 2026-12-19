@@ -1,4 +1,4 @@
-name: Deploy online Guandan to InstaBox
+name: Deploy online Guandan / Shengji to InstaBox
 
 on:
   push:
@@ -22,8 +22,8 @@ jobs:
       - name: Build deployment archive
         run: |
           mkdir -p /tmp/gd_deploy/online /tmp/gd_deploy/server
-          cp index.html theme.css theme.js rules.js ai-engine.js game-ui.js guandan.html help.html /tmp/gd_deploy/
-          cp online/guandan.html /tmp/gd_deploy/online/
+          cp index.html theme.css theme.js rules.js ai-engine.js game-ui.js guandan.html shengji.html help.html /tmp/gd_deploy/
+          cp online/guandan.html online/shengji.html /tmp/gd_deploy/online/
           cp server/*.js /tmp/gd_deploy/server/
           cp deploy/start-server.sh deploy/keepalive.sh /tmp/gd_deploy/
           tar -czf /tmp/guandan-online.tar.gz -C /tmp gd_deploy

@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-game="shengji">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>升级 · 联机对战</title>
+<script src="../theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&family=Noto+Serif+SC:wght@500;700;900&family=Sora:wght@500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../theme.css">
+<style>
+  /* 座位坐标 —— 与单机页一致; 视觉 token 与组件样式都在 theme.css */
+  #seat2 { top: 6px; left: 50%; transform: translateX(-50%); }
+  #seat1 { top: 38%; right: 4%; transform: translateY(-50%); }
+  #seat3 { top: 38%; left: 4%; transform: translateY(-50%); }
+  #seat0 { bottom: 2%; left: 50%; transform: translateX(-50%); display:none; }
+  .cg-stat { padding: 1px 6px; border-radius: 7px; border: 1px solid transparent; }
+  .cg-stat.cg-stat-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .cg-stat.cg-stat-on .cg-stat-lbl { color: var(--accent); font-weight: 700; }
+  .cg-ov-btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  .seat .name.mate::after { content: " · 队友"; color: var(--accent); }
+  .seat .name.dealer::after { content: " · 庄"; color: var(--card-red); }
+  #hand-area.myturn #hand { box-shadow: 0 0 0 2px var(--accent), 0 -6px 18px -8px var(--accent); border-radius: 12px; }
+  .cg-center.myturn { color: var(--accent); font-size: 20px; opacity: .9; }
+
+  /* 主牌标识与叫主调色板 */
+  .card.tr { outline: 2px solid var(--card-red); outline-offset: -2px; }
+  .card.pt::after { content: "分"; position:absolute; right:2px; bottom:1px; font-size:9px; color:var(--card-red); }
+  #declareBar { display:none; gap:6px; justify-content:center; flex-wrap:wrap; margin:0 0 8px; }
+  #declareBar.on { display:flex; }
+  .suitTile { min-width:52px; padding:6px 8px; border-radius:9px; border:1px solid var(--panel-edge);
+    background:var(--chip-bg); color:var(--ink); font-family:var(--font-body); font-size:11px; font-weight:700;
+    cursor:pointer; text-align:center; line-height:1.4; }
+  .suitTile.avail { border-color:var(--accent); }
+  .suitTile.avail.red { color:var(--card-red); }
+  .suitTile.active { background:var(--accent); color:var(--turn-ink); }
+  .suitTile:disabled { opacity:.38; cursor:not-allowed; }
+  .suitTile .tt-s { font-size:16px; display:block; }
+  .suitTile .tt-l { font-size:10px; color:var(--sub); }
+  .suitTile.active .tt-l { color:inherit; }
+
+  /* 大厅 / 等待室 */
+  .gd-screen { position:absolute; inset:0; z-index:30; display:flex; align-items:center; justify-content:center; padding:20px; background:var(--felt); }
+  .gd-panel { width:min(430px,100%); background:var(--chip-bg); border:1px solid var(--panel-edge); border-radius:16px; padding:24px; box-shadow:0 18px 50px rgba(0,0,0,.42); }
+  .gd-panel h2 { margin:0 0 6px; font-family:var(--font-display); font-weight:var(--title-weight); font-size:20px; color:var(--ink); }
+  .gd-sub { color:var(--sub); font-size:12px; margin:0 0 18px; line-height:1.5; }
+  .gd-panel label { display:block; color:var(--sub); font-size:12px; margin-bottom:12px; }
+  .gd-panel input { width:100%; box-sizing:border-box; margin-top:5px; padding:10px 12px; font-family:var(--font-body); font-size:14px; color:var(--ink); background:var(--felt); border:1px solid var(--panel-edge); border-radius:10px; outline:none; }
+  .gd-panel input:focus { border-color:var(--accent); }
+  .gd-row { display:flex; gap:10px; margin-top:10px; }
+  .gd-row > button { flex:1; }
+  .gd-panel button { font-family:var(--font-body); font-size:13px; font-weight:700; padding:11px 14px; border:none; border-radius:10px; cursor:pointer; background:var(--accent); color:var(--turn-ink); }
+  .gd-panel button.ghost { background:transparent; color:var(--ink); border:1px solid var(--panel-edge); }
+  .gd-panel button:disabled { opacity:.42; cursor:not-allowed; }
+  .gd-sep { text-align:center; color:var(--sub); font-size:11px; margin:14px 0 2px; }
+  .gd-code { color:var(--accent); letter-spacing:.22em; font-family:var(--font-rank); }
+  .gd-seats { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:14px 0; }
+  .gd-seat { border:1px solid var(--panel-edge); border-radius:10px; padding:10px 12px; font-family:var(--font-body); font-size:12px; color:var(--ink); min-height:46px; }
+  .gd-seat .who { color:var(--sub); font-size:10.5px; display:block; margin-bottom:3px; }
+  .gd-seat .rdy { color:var(--accent); font-weight:700; }
+  .gd-seat .off { color:var(--card-red); }
+  .gd-conn { text-align:center; color:var(--sub); font-size:11px; margin-top:14px; }
+  .gd-conn.live { color:var(--accent); }
+  .gd-tip { color:var(--sub); font-size:11px; text-align:center; margin-top:12px; line-height:1.5; }
+  #connDot { width:8px; height:8px; border-radius:50%; background:var(--card-red); display:inline-block; margin-right:5px; }
+  #connDot.live { background:var(--accent); box-shadow:0 0 8px var(--accent); }
+</style>
+</head>
+<body>
+<div id="board">
+  <header class="cg-header">
+    <a class="cg-icon-btn" href="../index.html" aria-label="返回">‹</a>
+    <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
+    <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
+    <h1 class="cg-title">升级 · 联机</h1>
+    <div class="cg-stats">
+      <div class="cg-stat" id="statYou"><span class="cg-stat-lbl" id="lblYou">你方</span><span class="cg-stat-val" id="lvlYou">2</span></div>
+      <div class="cg-stat" id="statOpp"><span class="cg-stat-lbl" id="lblOpp">对方</span><span class="cg-stat-val" id="lvlOpp">2</span></div>
+    </div>
+  </header>
+  <div class="cg-info" id="infoLine"><span id="connDot"></span><span id="connText">连接中…</span></div>
+  <div class="cg-event" id="eventLine"></div>
+
+  <div class="cg-table">
+    <div class="cg-center cg-center-watermark" id="center-hint">升级</div>
+    <div class="seat" id="seat2"><span class="name">对家</span><div class="count"></div><div class="played"></div></div>
+    <div class="seat" id="seat1"><span class="name">右家</span><div class="count"></div><div class="played"></div></div>
+    <div class="seat" id="seat3"><span class="name">左家</span><div class="count"></div><div class="played"></div></div>
+    <div class="seat" id="seat0"><div class="played"></div></div>
+    <div class="cg-toast" id="toast"></div>
+  </div>
+
+  <div id="hand-area">
+    <div id="declareBar"></div>
+    <div id="hand"></div>
+    <div id="controls">
+      <button id="btnPlay">出牌</button>
+      <button id="btnConfirm" class="ghost">看好了</button>
+      <button id="btnHint" class="ghost">提示</button>
+      <button id="btnSort" class="ghost">理牌</button>
+      <button id="btnHelp" class="ghost">规则</button>
+      <button id="btnLeave" class="ghost">离开</button>
+    </div>
+  </div>
+
+  <!-- 大厅 -->
+  <div id="lobby" class="gd-screen">
+    <div class="gd-panel">
+      <h2>升级 · 联机对战</h2>
+      <p class="gd-sub">4 人 2 队，抢主、埋底、抓分升级。分享房号即可同桌；空位或掉线由电脑自动托管。</p>
+      <label>你的昵称<input id="inpName" maxlength="12" placeholder="玩家" autocomplete="off"></label>
+      <div class="gd-row"><button id="btnCreate">创建房间</button></div>
+      <div class="gd-sep">或凭房号加入</div>
+      <div class="gd-row">
+        <input id="inpCode" maxlength="4" placeholder="房号（4 位）" style="text-transform:uppercase" autocomplete="off">
+        <button id="btnJoin" class="ghost" style="flex:0 0 auto">加入</button>
+      </div>
+      <div class="gd-conn" id="lobbyConn">连接中…</div>
+      <div class="gd-tip">提示：单机版仍在首页，一人对三 AI 的玩法完全保留。</div>
+    </div>
+  </div>
+
+  <!-- 等待室 -->
+  <div id="waiting" class="gd-screen" style="display:none">
+    <div class="gd-panel">
+      <h2>房间 <span class="gd-code" id="waitCode"></span></h2>
+      <p class="gd-sub">把房号发给朋友。所有人都准备好后，任一人点「开始」——空位交给电脑。</p>
+      <div class="gd-seats" id="waitSeats"></div>
+      <div class="gd-row">
+        <button id="btnReady">准备</button>
+        <button id="btnStart">开始牌局</button>
+      </div>
+      <div class="gd-row">
+        <button id="btnCopy" class="ghost">复制邀请链接</button>
+        <button id="btnLeaveWait" class="ghost">离开</button>
+      </div>
+      <div class="gd-conn" id="waitConn"></div>
+    </div>
+  </div>
+
+  <!-- 结算 / 提示 overlay -->
+  <div id="overlay"><div class="cg-modal">
+    <h2 id="ovTitle"></h2>
+    <div id="ovBody"></div>
+    <div class="cg-ov-btns"><button id="ovCancel" class="ghost" style="display:none">取消</button><button id="ovBtn">继续</button></div>
+  </div></div>
+</div>
+
+<script src="../game-ui.js"></script>
+<script>
+/* 升级联机前端 —— 只发意图, 只按 viewFor 的脱敏视图渲染。
+   规则/AI 完全在服务端(同一份 shengji.html 脚本), 本页只做展示与意图收集。
+   座位相对化: rel=(seat-mySeat+4)%4 → 0=自己 1=右家 2=对家 3=左家; 队 = seat%2。 */
+(function () {
+  'use strict';
+
+  var SESSION_KEY = 'shengji_online_session_v1';
+  var NAME_KEY = 'shengji_online_name_v1';
+  var SUIT_SYM = {S:'♠',H:'♥',C:'♣',D:'♦'};
+  var SUIT_NAME = {S:'黑桃',H:'红桃',C:'梅花',D:'方块',NT:'无主'};
+  var RED = new Set(['H','D']);
+  var SUITS = ['S','H','C','D','NT'];
+
+  var ws = null, reconnectTimer = null, backoff = 500, pingTimer = null;
+  var session = null;
+  var mySeat = 0;
+  var seats = [null, null, null, null];
+  var view = null;
+  var selected = new Set();
+  var screen = 'lobby';
+  var resultShown = false;
+  var sortMode = 'trump';
+
+  var $ = function (id) { return document.getElementById(id); };
+  function rankText(c) {
+    if (c.joker) return c.joker === 'B' ? '大' : '小';
+    return ({11:'J',12:'Q',13:'K',14:'A'})[c.rank] || ('' + c.rank);
+  }
+  function levelText(n) { return ({11:'J',12:'Q',13:'K',14:'A'})[n] || ('' + n); }
+  function isTrump(c) {
+    if (!view) return false;
+    var lv = view.level, ts = view.trumpSuit;
+    return !!c.joker || c.rank === lv || (ts && ts !== 'NT' && c.suit === ts);
+  }
+  function isPoint(c) { return c.rank === 5 || c.rank === 10 || c.rank === 13; }
+  function cardName(c) { return c.joker ? (c.joker === 'B' ? '大王' : '小王') : rankText(c) + SUIT_SYM[c.suit]; }
+
+  /* ---------- 会话持久化 ---------- */
+  function loadSession() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { return null; }
+  }
+  function saveSession(s) {
+    session = s;
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) {}
+  }
+  function clearSession() { session = null; try { localStorage.removeItem(SESSION_KEY); } catch (e) {} }
+  function savedName() { try { return localStorage.getItem(NAME_KEY) || ''; } catch (e) { return ''; } }
+  function rememberName(n) { try { localStorage.setItem(NAME_KEY, n); } catch (e) {} }
+
+  /* ---------- WebSocket ---------- */
+  function wsURL() {
+    return (location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws';
+  }
+  function setConn(live, text) {
+    $('connDot').classList.toggle('live', !!live);
+    $('connText').textContent = text;
+    $('lobbyConn').textContent = text;
+    $('lobbyConn').classList.toggle('live', !!live);
+    $('waitConn').textContent = live ? ('房号 ' + (session ? session.code : '') + ' · 已连接') : text;
+    $('waitConn').classList.toggle('live', !!live);
+  }
+  function send(obj) {
+    if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; }
+    CardTableUI.toast('尚未连接，稍候重试', 'warn');
+    return false;
+  }
+  function connect() {
+    try { ws = new WebSocket(wsURL()); } catch (e) { scheduleReconnect(); return; }
+    setConn(false, '连接中…');
+    ws.onopen = function () {
+      backoff = 500;
+      setConn(true, '已连接');
+      if (pingTimer) clearInterval(pingTimer);
+      pingTimer = setInterval(function () { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping', t: Date.now() })); }, 25000);
+      var s = loadSession();
+      if (s) send({ type: 'join', code: s.code, name: s.name, token: s.token });
+    };
+    ws.onmessage = function (e) {
+      var m; try { m = JSON.parse(e.data); } catch (err) { return; }
+      handle(m);
+    };
+    ws.onclose = function () {
+      setConn(false, '连接断开，正在重连…');
+      if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+      scheduleReconnect();
+    };
+    ws.onerror = function () {};
+  }
+  function scheduleReconnect() {
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(connect, backoff);
+    backoff = Math.min(backoff * 2, 8000);
+  }
+
+  /* ---------- 消息处理 ---------- */
+  function handle(m) {
+    switch (m.type) {
+      case 'hello': case 'pong': break;
+      case 'created':
+        saveSession({ code: m.code, token: m.token, name: ($('inpName').value || '').trim() || savedName() || '玩家' });
+        rememberName(session.name);
+        mySeat = m.seat; seats = m.seats || seats;
+        showWaiting();
+        break;
+      case 'joined':
+        saveSession({ code: m.code, token: m.token, name: ($('inpName').value || '').trim() || savedName() || '玩家' });
+        rememberName(session.name);
+        mySeat = m.seat; seats = m.seats || seats;
+        if (m.reconnected) CardTableUI.toast('已重新连接牌桌', 'info');
+        if (m.view && m.view.phase && m.view.phase !== 'none') { view = m.view; showTable(); renderAll(); }
+        else showWaiting();
+        break;
+      case 'state':
+        seats = m.seats || seats;
+        view = m.view;
+        if (!view || view.phase === 'none') { showWaiting(); return; }
+        showTable(); renderAll();
+        break;
+      case 'error': CardTableUI.toast(m.error || '操作失败', 'warn'); break;
+      case 'left': clearSession(); view = null; selected.clear(); showLobby(); break;
+    }
+  }
+
+  /* ---------- 屏幕切换 ---------- */
+  function showLobby() {
+    screen = 'lobby';
+    $('lobby').style.display = 'flex';
+    $('waiting').style.display = 'none';
+    $('hand-area').style.display = 'none';
+    document.querySelector('.cg-table').style.display = 'none';
+    setConn(ws && ws.readyState === 1, ws && ws.readyState === 1 ? '已连接' : '连接中…');
+  }
+  function showWaiting() {
+    screen = 'waiting';
+    $('lobby').style.display = 'none';
+    $('waiting').style.display = 'flex';
+    $('hand-area').style.display = 'none';
+    document.querySelector('.cg-table').style.display = 'none';
+    $('waitCode').textContent = session ? session.code : '';
+    renderWaiting();
+    setConn(ws && ws.readyState === 1, ws && ws.readyState === 1 ? '已连接' : '连接中…');
+  }
+  function showTable() {
+    screen = 'table';
+    $('lobby').style.display = 'none';
+    $('waiting').style.display = 'none';
+    $('hand-area').style.display = '';
+    document.querySelector('.cg-table').style.display = '';
+  }
+
+  function nameOf(seat) {
+    var s = seats[seat];
+    return s ? s.name : (seat === (mySeat + 2) % 4 ? '对家' : '电脑');
+  }
+  function teamLabel(t) { return t === (mySeat % 2) ? '你方' : '对方'; }
+
+  function renderWaiting() {
+    var box = $('waitSeats'); box.innerHTML = '';
+    for (var rel = 0; rel < 4; rel++) {
+      var logical = (mySeat + rel) % 4;
+      var occ = seats[logical];
+      var d = document.createElement('div'); d.className = 'gd-seat';
+      var who = document.createElement('span'); who.className = 'who';
+      who.textContent = ['你', '右家', '对家（队友）', '左家'][rel] + ' · ' + (occ ? occ.name : '空位');
+      d.appendChild(who);
+      var st = document.createElement('span');
+      if (!occ) { st.className = 'off'; st.textContent = '电脑托管'; }
+      else if (!occ.connected) { st.className = 'off'; st.textContent = '离线'; }
+      else if (occ.ready) { st.className = 'rdy'; st.textContent = '✓ 已准备'; }
+      else st.textContent = '未准备';
+      d.appendChild(st);
+      box.appendChild(d);
+    }
+    var me = seats[mySeat];
+    $('btnReady').textContent = me && me.ready ? '取消准备' : '准备';
+  }
+
+  /* ---------- 牌桌渲染 ---------- */
+  function cardEl(c, cls) {
+    var d = document.createElement('button'); d.type = 'button'; d.setAttribute('aria-label', cardName(c));
+    if (cls) { d.tabIndex = -1; d.setAttribute('aria-hidden', 'true'); }
+    d.className = 'card ' + (cls || '') + ((c.joker || RED.has(c.suit)) ? ' red' : '') + (isTrump(c) ? ' tr' : '') + (isPoint(c) ? ' pt' : '');
+    if (c.joker) d.innerHTML = '<div class="r">' + (c.joker === 'B' ? '大' : '小') + '</div><div class="s">王</div>';
+    else d.innerHTML = '<div class="r">' + rankText(c) + '</div><div class="s">' + SUIT_SYM[c.suit] + '</div>';
+    return d;
+  }
+
+  /* 本墩某座位出的牌(优先 trick, 回落 lastShown) */
+  function shownOf(seat) {
+    var t = (view.trick || []).filter(function (x) { return x.seat === seat; })[0];
+    if (t) return t.cards;
+    var p = view.players[seat];
+    return Array.isArray(p.lastShown) ? p.lastShown : null;
+  }
+
+  function renderSeat(rel) {
+    var logical = (mySeat + rel) % 4;
+    var seatEl = $('seat' + rel);
+    var nm = seatEl.querySelector('.name');
+    nm.textContent = nameOf(logical);
+    nm.classList.toggle('mate', logical % 2 === mySeat % 2 && rel !== 0);
+    nm.classList.toggle('dealer', logical === view.declarerSeat && rel !== 0 && !nm.classList.contains('mate'));
+    seatEl.classList.toggle('turn', view.currentPlayer === logical
+      && (view.phase === 'play' || view.phase === 'bury'));
+    if (rel !== 0) {
+      var p = view.players[logical], occ = seats[logical];
+      seatEl.querySelector('.count').textContent = '剩 ' + p.count + ' 张' + (occ && !occ.connected ? '（离线）' : '');
+    }
+    var pl = seatEl.querySelector('.played'); pl.innerHTML = '';
+    var cards = shownOf(logical);
+    if (Array.isArray(cards)) cards.forEach(function (c) { pl.appendChild(cardEl(c, 'mini')); });
+  }
+
+  function renderHand() {
+    var h = $('hand'); h.innerHTML = '';
+    view.hand.forEach(function (c) {
+      var el = cardEl(c);
+      var isSel = selected.has(c.id);
+      if (isSel) el.classList.add('sel');
+      el.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+      el.onclick = function () { toggleCard(c.id); };
+      h.appendChild(el);
+    });
+  }
+
+  /* 叫主调色板: 按服务端下发的 declareOptions 点亮(权威口径, 前端不自己算强度) */
+  function renderDeclareBar() {
+    var bar = $('declareBar');
+    if (view.phase !== 'declare') { bar.classList.remove('on'); bar.innerHTML = ''; return; }
+    bar.classList.add('on');
+    bar.innerHTML = '';
+    var by = {};
+    (view.declareOptions || []).forEach(function (o) { by[o.suit] = o; });
+    var hint = document.createElement('div');
+    hint.style.cssText = 'width:100%;text-align:center;color:var(--sub);font-size:11px;margin-bottom:2px';
+    hint.textContent = '抢主窗口 ' + (view.declareLeft || 0) + 's · 摸到级牌/王对可亮主，强度更高可反主';
+    bar.appendChild(hint);
+    SUITS.forEach(function (s) {
+      var o = by[s], b = document.createElement('button');
+      b.type = 'button'; b.className = 'suitTile' + (o ? ' avail' : '') + (s !== 'NT' && RED.has(s) ? ' red' : '');
+      b.disabled = !o;
+      var active = view.declaration && view.declaration.seat === mySeat && view.declaration.suit === s;
+      if (active) b.classList.add('active');
+      var sub = '—';
+      if (o) sub = active ? '已亮' : (s === 'NT' ? (o.strength >= 4 ? '大王' : '小王') : (view.declaration ? '反主' : (o.strength >= 2 ? '对' : '亮')));
+      b.innerHTML = '<div class="tt-r">' + (s === 'NT' ? '无主' : levelText(view.level)) + '</div>'
+        + '<span class="tt-s">' + (s === 'NT' ? '王' : SUIT_SYM[s]) + '</span>'
+        + '<span class="tt-l">' + sub + '</span>';
+      b.onclick = function () { if (o) send({ type: 'declare', suit: o.suit, strength: o.strength }); };
+      bar.appendChild(b);
+    });
+  }
+
+  function renderAll() {
+    [1, 2, 3].forEach(renderSeat);
+    var seat0 = $('seat0');
+    var mine = shownOf(mySeat);
+    seat0.style.display = Array.isArray(mine) && mine.length ? 'block' : 'none';
+    var pl = seat0.querySelector('.played'); pl.innerHTML = '';
+    if (Array.isArray(mine)) mine.forEach(function (c) { pl.appendChild(cardEl(c, 'mini')); });
+
+    $('lvlYou').textContent = levelText(view.teamLevels[mySeat % 2]);
+    $('lvlOpp').textContent = levelText(view.teamLevels[(mySeat + 1) % 2]);
+    $('statYou').classList.toggle('cg-stat-on', view.level === view.teamLevels[mySeat % 2]);
+    $('statOpp').classList.toggle('cg-stat-on', view.level === view.teamLevels[(mySeat + 1) % 2]);
+
+    var center = $('center-hint');
+    var myTurn = view.phase === 'play' && view.currentPlayer === mySeat;
+    var myBury = view.phase === 'bury' && view.currentPlayer === mySeat;
+    center.classList.toggle('myturn', myTurn || myBury);
+    if (myBury) center.textContent = '请埋底（选 8 张）';
+    else if (myTurn) center.textContent = '轮到你出牌';
+    else if (view.phase === 'declare') center.textContent = '抢主 ' + (view.declareLeft || 0) + 's';
+    else if (view.phase === 'bury') center.textContent = '庄家埋底中';
+    else if (view.phase === 'over') center.textContent = '本局结束';
+    else center.textContent = (view.trumpSuit === 'NT' ? '无主' : SUIT_NAME[view.trumpSuit] || '—') + ' · 打 ' + levelText(view.level);
+    $('hand-area').classList.toggle('myturn', myTurn || myBury);
+
+    var ev = [];
+    if (view.declaration) ev.push(nameOf(view.declaration.seat) + ' 亮' + (view.declaration.suit === 'NT' ? '无主' : SUIT_NAME[view.declaration.suit]));
+    if (view.trumpSuit) ev.push('主 ' + (view.trumpSuit === 'NT' ? '无主' : SUIT_NAME[view.trumpSuit]));
+    ev.push('打 ' + levelText(view.level));
+    ev.push('闲家分 ' + (view.teamPoints ? view.teamPoints[1 - view.declarerTeam] : 0));
+    if (view.phase === 'play') ev.push('第 ' + ((view.trickOrder || []).length ? (view.turnPos + 1) : 1) + ' 手');
+    $('eventLine').textContent = ev.join(' · ');
+
+    renderDeclareBar();
+    renderHand();
+    updateControls();
+
+    if (view.phase === 'over') {
+      if (!resultShown) { resultShown = true; showResult(); }
+    } else resultShown = false;
+  }
+
+  function updateControls() {
+    if (screen !== 'table') return;
+    var myTurn = view.phase === 'play' && view.currentPlayer === mySeat;
+    var myBury = view.phase === 'bury' && view.currentPlayer === mySeat;
+    $('btnPlay').textContent = myBury ? '埋底 ' + selected.size + '/8' : '出牌';
+    $('btnPlay').disabled = myBury ? selected.size !== 8 : (!myTurn || selected.size === 0);
+    $('btnConfirm').style.display = view.phase === 'declare' ? '' : 'none';
+    $('btnConfirm').disabled = view.phase !== 'declare';
+    $('btnHint').disabled = !(myTurn || myBury);
+    $('btnSort').disabled = !(view.phase === 'play' || view.phase === 'bury');
+  }
+
+  function toggleCard(id) {
+    if (selected.has(id)) selected.delete(id); else selected.add(id);
+    if (view.phase === 'bury' && selected.size > 8) selected.delete(id);
+    renderHand(); updateControls();
+  }
+
+  /* ---------- 意图 ---------- */
+  function doPlay() {
+    var myBury = view.phase === 'bury' && view.currentPlayer === mySeat;
+    if (myBury) {
+      if (selected.size !== 8) return;
+      send({ type: 'bury', cards: Array.from(selected) });
+    } else {
+      if (!selected.size) return;
+      send({ type: 'play', cards: Array.from(selected) });
+    }
+    selected.clear();
+  }
+
+  /* 简易提示: 领出挑一张最小的非分非主牌; 跟牌按本门挑够张数。
+     合法性由服务端判定, 这里只是帮玩家快速选牌。 */
+  function doHint() {
+    var hand = view.hand.slice();
+    if (view.phase === 'bury') {
+      hand.sort(function (a, b) { return (isTrump(a) ? 1 : 0) - (isTrump(b) ? 1 : 0) || (isPoint(a) ? 1 : 0) - (isPoint(b) ? 1 : 0); });
+      selected = new Set(hand.slice(0, 8).map(function (c) { return c.id; }));
+      renderHand(); updateControls(); return;
+    }
+    var lead = (view.trick && view.trick.length) ? view.trick[0].combo : null;
+    var pick;
+    if (!lead) {
+      var pool = hand.filter(function (c) { return !isTrump(c) && !isPoint(c); });
+      if (!pool.length) pool = hand.slice();
+      pool.sort(function (a, b) { return (a.rank || 0) - (b.rank || 0); });
+      pick = pool.slice(0, 1);
+    } else {
+      var g = lead.group;
+      var inG = hand.filter(function (c) {
+        return g === 'T' ? isTrump(c) : (!isTrump(c) && c.suit === g);
+      });
+      if (!inG.length) inG = hand.slice();
+      inG.sort(function (a, b) { return (isPoint(a) ? 1 : 0) - (isPoint(b) ? 1 : 0) || (a.rank || 0) - (b.rank || 0); });
+      pick = inG.slice(0, Math.min(lead.size || 1, hand.length));
+    }
+    if (pick && pick.length) selected = new Set(pick.map(function (c) { return c.id; }));
+    else CardTableUI.toast('没有可提示的牌', 'info');
+    renderHand(); updateControls();
+  }
+
+  function doSort() {
+    var w = function (c) { return isTrump(c) ? 0 : (c.joker ? 0 : {S:1,H:2,C:3,D:4}[c.suit]); };
+    view.hand.sort(function (a, b) {
+      if (sortMode === 'rank') return (b.rank || 0) - (a.rank || 0) || (a.suit < b.suit ? -1 : 1);
+      if (sortMode === 'suit') return w(a) - w(b) || (b.rank || 0) - (a.rank || 0);
+      return w(a) - w(b) || (b.rank || 0) - (a.rank || 0);
+    });
+    selected.clear(); renderHand(); updateControls();
+  }
+
+  function showResult() {
+    var r = view.result;
+    var title = r.gameOver ? (teamLabel(r.declarerTeam) + '获胜！') : (r.title || '本局结束');
+    var body = '<div style="font-family:var(--font-body);font-size:13px;line-height:1.9;color:var(--ink)">';
+    body += '<b>闲家得分 ' + r.defPoints + '</b>　底牌分 ' + r.kittyPoints + '<br>';
+    body += '级别：你方 ' + levelText(r.teamLevels[mySeat % 2]) + ' · 对方 ' + levelText(r.teamLevels[(mySeat + 1) % 2]);
+    body += '</div>';
+    if (r.body) body += '<div style="margin-top:10px;font-family:var(--font-body);font-size:12px;color:var(--sub);line-height:1.8">' + r.body + '</div>';
+    CardTableUI.showOverlay(title, body, function () {
+      if (r.gameOver) send({ type: 'leave' }); else send({ type: 'next' });
+    }, r.gameOver ? '返回大厅' : '下一局');
+  }
+
+  /* ---------- 事件绑定 ---------- */
+  $('theme-toggle').onclick = function () { Theme.toggle(); syncThemeIcon(); };
+  $('orient-toggle').onclick = function () { Orient.cycle(); };
+  $('btnCreate').onclick = function () {
+    var n = ($('inpName').value || '').trim() || savedName() || '玩家';
+    rememberName(n);
+    send({ type: 'create', game: 'shengji', name: n });
+  };
+  $('btnJoin').onclick = function () {
+    var code = ($('inpCode').value || '').trim().toUpperCase();
+    if (code.length !== 4) { CardTableUI.toast('请输入 4 位房号', 'warn'); return; }
+    var n = ($('inpName').value || '').trim() || savedName() || '玩家';
+    rememberName(n);
+    send({ type: 'join', code: code, name: n });
+  };
+  $('inpCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('btnJoin').click(); });
+  $('btnReady').onclick = function () { var me = seats[mySeat]; send({ type: 'ready', value: !(me && me.ready) }); };
+  $('btnStart').onclick = function () { send({ type: 'start' }); };
+  $('btnCopy').onclick = function () {
+    var link = location.origin + location.pathname + '?code=' + (session ? session.code : '');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(link).then(function () { CardTableUI.toast('邀请链接已复制', 'info'); },
+        function () { CardTableUI.showOverlay('邀请链接', link, function () {}, '关闭'); });
+    } else CardTableUI.showOverlay('邀请链接', link, function () {}, '关闭');
+  };
+  function leaveRoom() { send({ type: 'leave' }); }
+  $('btnLeave').onclick = leaveRoom;
+  $('btnLeaveWait').onclick = leaveRoom;
+  $('btnPlay').onclick = doPlay;
+  $('btnConfirm').onclick = function () { send({ type: 'confirmDeclare' }); };
+  $('btnHint').onclick = doHint;
+  $('btnSort').onclick = doSort;
+  $('btnHelp').onclick = function () { window.open('../help.html#shengji', '_blank', 'noopener'); };
+
+  function syncThemeIcon() {
+    var b = $('theme-toggle');
+    b.textContent = Theme.get() === 'A' ? '☾' : '☀';
+    b.setAttribute('aria-label', '切换主题，当前' + (Theme.get() === 'A' ? '毡影' : '墨玉'));
+  }
+
+  /* ---------- 启动 ---------- */
+  $('inpName').value = savedName();
+  syncThemeIcon();
+  showLobby();
+  try {
+    var q = new URLSearchParams(location.search).get('code');
+    if (q) $('inpCode').value = q.toUpperCase();
+  } catch (e) {}
+  connect();
+})();
+</script>
+</body>
+</html>

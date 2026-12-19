@@ -48,15 +48,16 @@
 |------|------|
 | `index.html` | 入口：选择游戏 |
 | `guandan.html` | 掼蛋单机游戏（一人对三 AI，行为冻结） |
-| `shengji.html` | 升级 / 拖拉机游戏 |
+| `shengji.html` | 升级单机游戏（一人对三 AI，行为冻结；同时是联机服务端内核的规则/AI 真相） |
 | `online/guandan.html` | 掼蛋联机页（多人对战，需先启动 `server/index.js`；与单机页共用规则/AI） |
+| `online/shengji.html` | 升级联机页（抢主 / 埋底 / 甩牌 / 抠底结算，按服务端脱敏视图渲染） |
 | `help.html` | 规则与实例（掼蛋 / 升级 标签页切换） |
 | `theme.css` / `theme.js` | 共用主题（毡影 / 墨玉）与横竖屏切换 |
 | `gamelog.js` | 共用的「这手不对」导出和本地战绩统计 |
 | `sfx.js` | 共用牌桌音效：真实扑克牌录音（内联）+ 木琴质感的提示音，两个游戏共用 |
 | `voices.js` / `voices/` | 预生成的语音（由 `tools/gen_voices.py` 生成，勿手改） |
 | `rules.js` | 掼蛋共享规则层（单机页与服务端内核共用，勿手改函数体） |
-| `server/` | 联机服务端：权威内核 `engine.js`（纯逻辑）+ 房间 `room.js` + WebSocket 信令 `index.js` 及测试 |
+| `server/` | 联机服务端：掼蛋权威内核 `engine.js`、升级权威内核 `shengji-engine.js`（VM 装载 `shengji.html`）+ 房间 `room.js`（双游戏）+ 零依赖 WebSocket `ws.js` / `index.js` 及测试 |
 | `deploy/` | InstaBox 部署脚本（启动 / 保活 / 开机 hook）与部署说明 |
 | `tools/` | 规则用例测试、AI 自对战模拟、新旧 AI 对打、AI 自动调参、CI 门禁脚本、语音 / 音效生成脚本 |
 | `design_handoff_card_games/` | 移动端设计稿与早期的独立引擎原型（不是线上代码，规则修复没有同步过去） |
@@ -96,25 +97,32 @@ git add -A && git commit -m "..." && git push
 
 ## 开发说明
 
-掼蛋的纯规则函数（牌型识别、比大小、候选生成等）已抽到 `rules.js`，AI 决策抽到 `ai-engine.js`，单机页 `guandan.html` 与联机服务端共用这两份真相（服务端在 vm context 里注入局面跑同一个 `aiMove`，托管强度与单机一致）；升级的逻辑仍内联在 `shengji.html`。验证分四层：规则用例测试检查具体规则算得对不对，AI 自对战模拟检查出牌合法、牌张守恒、对局能打完，服务端内核测试检查权威状态机（发牌、进贡、结算、整场推进）与规则一致，房间/WS 集成测试检查联机信令与脱敏。
+两个游戏的规则与 AI 都只有一份真相，但实现方式不同：
 
-联机服务端内核在 `server/engine.js`，纯逻辑不依赖 DOM/网络；客户端只发意图（出牌/不出/还贡），合法性由服务端判定。测试：
+- **掼蛋**：规则函数是纯函数，抽到 `rules.js`；AI 决策抽到 `ai-engine.js`。单机页 `guandan.html` 与联机服务端共用（服务端在 vm context 里注入局面跑同一个 `aiMove`，托管强度与单机一致）。
+- **升级**：规则函数强耦合全局 `level` / `trumpSuit` / `SEQIDX`，且叫主、甩牌、抠底与流程交织，硬抽会制造两份真相。所以 `server/shengji-engine.js` 在 VM 里装载 `shengji.html` 的整份脚本、桩掉 UI 与定时器，由服务端显式驱动；`shengji.html` 一字不改，规则与 AI 物理同源。
+
+验证分四层：规则用例测试检查具体规则算得对不对，AI 自对战模拟检查出牌合法、牌张守恒、对局能打完，服务端内核测试检查权威状态机（发牌、叫主、埋底、结算、整场推进），房间/WS 集成测试检查联机信令与脱敏。
+
+联机服务端内核在 `server/engine.js`（掼蛋）与 `server/shengji-engine.js`（升级），纯逻辑不依赖 DOM/网络；客户端只发意图，合法性由服务端判定。测试：
 
 ```bash
-node server/test_engine.js 10     # 内核: 守恒/非法出牌/进贡/结算/整场推进(种子可复现)
-node server/test_room.js          # 房间: 座位/准备/托管/脱敏/断线重连/下一局
+node server/test_engine.js 10          # 掼蛋内核: 守恒/非法出牌/进贡/结算/整场推进
+node server/test_shengji_engine.js     # 升级内核: 叫主/埋底/跟牌/脱敏/结算/整场推进
+node server/test_room.js               # 房间: 座位/准备/托管/脱敏/断线重连/下一局
 ```
 
 联机服务在 `server/index.js`：HTTP 静态托管 + WebSocket 信令（`/ws`），零第三方依赖（手写最小 RFC6455，仅用 Node 内置模块）。启动后用浏览器打开首页即可，联机客户端通过 WebSocket 建房/加入。启动与端到端测试：
 
 ```bash
 node server/index.js --port 8080            # 启动服务(默认 0.0.0.0:8080)
-node server/test_ws.js                      # 端到端: 真实 WS 连接验证信令/脱敏/重连
+node server/test_ws.js                      # 掼蛋端到端: 真实 WS 连接验证信令/脱敏/重连
+node server/test_ws_shengji.js              # 升级端到端: 叫主/埋底/出牌/重连
 ```
 
-信令：`create` / `join`(带 token 即重连) / `ready` / `start` / `play` / `pass` / `return` / `next` / `leave` / `ping`。服务端只接受意图并判定合法性，每条 `state` 按座位脱敏（只下发本人手牌）。空位与掉线座位由 AI 托管，房间4席未坐满也能开（至少一名真人准备即可）。
+`create` 带 `game: 'shengji'` 即建升级房（默认掼蛋）。信令：`create` / `join`(带 token 即重连) / `ready` / `start` / `play` / `pass` / `return` / `declare` / `confirmDeclare` / `bury` / `next` / `leave` / `ping`。服务端只接受意图并判定合法性，每条 `state` 按座位脱敏（只下发本人手牌）。空位与掉线座位由 AI 托管，房间4席未坐满也能开（至少一名真人准备即可）。
 
-**联机页**在 `online/guandan.html`（由服务端静态托管，浏览器打开 `http://<host>:8080/online/guandan.html`）。它复用 `rules.js` / `game-ui.js` / 主题，只发意图、只按脱敏视图渲染；玩家可坐任意座位，屏幕方位按相对位置映射（自己 → 右家 → 对家 → 队友）。token 存 localStorage，刷新自动重连回原座位。联机页与单机页 `guandan.html` 完全隔离——单机玩法与战绩保持不变。
+**联机页**在 `online/guandan.html` 与 `online/shengji.html`（由服务端静态托管，浏览器打开 `http://<host>:8080/online/<游戏>.html`）。它们复用 `game-ui.js` / 主题，只发意图、只按脱敏视图渲染；玩家可坐任意座位，屏幕方位按相对位置映射（自己 → 右家 → 对家 → 队友）。升级页额外有抢主花色面板和庄家埋底界面。token 存 localStorage，刷新自动重连回原座位。联机页与单机页完全隔离——单机玩法与战绩保持不变。
 
 模拟脚本会同时跑 `HEAD` 和工作区两份文件并把指标并排打出来，方便确认改动没有引入非法出牌或丢牌：
 

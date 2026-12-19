@@ -1,7 +1,7 @@
 'use strict';
 /* 掼蛋联机服务 —— HTTP 静态托管 + WebSocket 信令。
    启动: node server/index.js [--port 8080] [--host 0.0.0.0]
-   信令: create / join / ready / start / play / pass / return / next / leave / ping
+   信令: create / join / ready / start / play / pass / return / declare / confirmDeclare / bury / next / leave / ping
    安全性: 客户端只发意图; 服务端判定合法; 每条 state 按座位脱敏(只给本人手牌)。 */
 const http = require('http');
 const fs = require('fs');
@@ -53,7 +53,7 @@ function createServer(opt = {}) {
     const ws = new WsServer(httpServer, {
         path: opt.wsPath || '/ws',
         onOpen: conn => {
-            conn.send(JSON.stringify({ type: 'hello', message: '掼蛋联机服务就绪' }));
+            conn.send(JSON.stringify({ type: 'hello', message: '掼蛋 / 升级联机服务就绪' }));
         },
         onMessage: (conn, text) => {
             let msg;
@@ -95,11 +95,12 @@ function createServer(opt = {}) {
         if (type === 'ping') { reply(conn, { type: 'pong', t: msg.t }); return; }
 
         if (type === 'create') {
-            const r = mgr.create();
+            const game = msg.game === 'shengji' ? 'shengji' : 'guandan';
+            const r = mgr.create({ game });
             if (!r.ok) { reply(conn, { type: 'error', error: r.error }); return; }
             const j = r.room.join(msg.name || '玩家');
             bind(conn, r.room, j.seat, j.token);
-            reply(conn, { type: 'created', code: r.code, seat: j.seat, token: j.token, seats: r.room.occupancy() });
+            reply(conn, { type: 'created', code: r.code, game, seat: j.seat, token: j.token, seats: r.room.occupancy() });
             return;
         }
 
@@ -110,7 +111,7 @@ function createServer(opt = {}) {
             if (!j.ok) { reply(conn, { type: 'error', error: j.error }); return; }
             bind(conn, room, j.seat, j.token);
             reply(conn, {
-                type: 'joined', code: room.code, seat: j.seat, token: j.token,
+                type: 'joined', code: room.code, game: room.game, seat: j.seat, token: j.token,
                 reconnected: !!j.reconnected, seats: room.occupancy(),
                 view: room.started ? room.engine.viewFor(j.seat) : null
             });
@@ -130,6 +131,9 @@ function createServer(opt = {}) {
             case 'play': r = room.play(info.token, msg.cards); break;
             case 'pass': r = room.pass(info.token); break;
             case 'return': r = room.submitReturn(info.token, msg.cardId); break;
+            case 'declare': r = room.declare(info.token, msg.suit, msg.strength); break;
+            case 'confirmDeclare': r = room.confirmDeclare(info.token); break;
+            case 'bury': r = room.bury(info.token, msg.cards); break;
             case 'next': r = room.nextDeal(info.token); break;
             case 'leave': r = room.leave(info.token); break;
             default: reply(conn, { type: 'error', error: '未知指令: ' + type }); return;

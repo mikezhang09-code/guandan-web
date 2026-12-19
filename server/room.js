@@ -1,9 +1,11 @@
 'use strict';
-/* 掼蛋房间 —— 包裹 GuandanEngine, 管理 4 座位、身份、准备、断线重连、AI 托管与广播。
+/* 游戏房间 —— 包裹权威内核(掼蛋 GuandanEngine / 升级 ShengjiEngine),
+   管理 4 座位、身份、准备、断线重连、AI 托管与广播。
    纯逻辑, 不碰 WebSocket: 上层(index.js)把消息转给房间, 房间用 send(seat,msg) 回调推送。
    客户端按座位脱敏: 只发 viewFor(seat), 看不到别人手牌。 */
 const crypto = require('crypto');
 const { GuandanEngine } = require('./engine.js');
+const { ShengjiEngine } = require('./shengji-engine.js');
 const { AIHost } = require('./ai-host.js');
 
 const NAMES = ['东', '南', '西', '北'];
@@ -17,7 +19,8 @@ function newToken() {
 class Room {
     constructor(code, opt = {}) {
         this.code = code;
-        this.engine = new GuandanEngine();
+        this.game = opt.game === 'shengji' ? 'shengji' : 'guandan';
+        this.engine = this.game === 'shengji' ? new ShengjiEngine() : new GuandanEngine();
         this.ai = opt.ai || new AIHost();
         this.send = opt.send || (() => {});       // (seat, msg) => void, 由上层注入
         this.onEvent = opt.onEvent || (() => {}); // (evt) => void, 房间生命周期事件(日志/清理)
@@ -25,6 +28,10 @@ class Room {
         this.tokens = new Map();                  // token -> seat
         this.started = false;
         this.createdAt = Date.now();
+        // 升级叫主窗口定时收官后, 需要推送新状态并继续 AI 托管
+        if (this.game === 'shengji') {
+            this.engine.onFinishDeclare = () => { if (this.started) this.autoDrive(); };
+        }
     }
 
     /* ---------- 座位与身份 ---------- */
@@ -124,10 +131,41 @@ class Room {
     }
 
     submitReturn(token, cardId) {
+        if (this.game === 'shengji') return { ok: false, error: '升级没有还贡' };
         const seat = this.seatOf(token);
         if (seat < 0) return { ok: false, error: '不在房间中' };
         const r = this.engine.submitReturn(seat, cardId);
         if (r.ok) this.afterAction();
+        else this.pushSeat(seat);
+        return r;
+    }
+
+    /* ---------- 升级专有意图 ---------- */
+    declare(token, suit, strength) {
+        if (this.game !== 'shengji') return { ok: false, error: '掼蛋没有叫主' };
+        const seat = this.seatOf(token);
+        if (seat < 0) return { ok: false, error: '不在房间中' };
+        const r = this.engine.declare(seat, suit, strength);
+        if (r.ok) { this.pushAll(); this.autoDrive(); }
+        else this.pushSeat(seat);
+        return r;
+    }
+
+    confirmDeclare(token) {
+        if (this.game !== 'shengji') return { ok: false, error: '掼蛋没有叫主' };
+        if (this.seatOf(token) < 0) return { ok: false, error: '不在房间中' };
+        const r = this.engine.confirmDeclare();
+        if (r.ok) { this.autoDrive(); }
+        else this.pushSeat(this.seatOf(token));
+        return r;
+    }
+
+    bury(token, cardIds) {
+        if (this.game !== 'shengji') return { ok: false, error: '掼蛋没有埋底' };
+        const seat = this.seatOf(token);
+        if (seat < 0) return { ok: false, error: '不在房间中' };
+        const r = this.engine.bury(seat, cardIds);
+        if (r.ok) { this.pushAll(); this.autoDrive(); }
         else this.pushSeat(seat);
         return r;
     }
@@ -146,6 +184,12 @@ class Room {
 
     /* ---------- 自动推进: 空位/掉线座位由 AI 托管, 直到轮到在线真人 ---------- */
     autoDrive() {
+        // 升级内核自带托管推进(规则/AI 同源), 房间只负责收尾广播
+        if (this.game === 'shengji') {
+            this.engine.autoDrive(seat => this.isHumanOnline(seat));
+            this.afterAction();
+            return;
+        }
         let guard = 0;
         while (guard++ < 400) {
             const d = this.engine.deal;
@@ -207,6 +251,7 @@ class Room {
     summary() {
         return {
             code: this.code,
+            game: this.game,
             started: this.started,
             seats: this.occupancy(),
             phase: this.engine.deal ? this.engine.deal.phase : 'none'

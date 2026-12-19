@@ -1,4 +1,4 @@
-# 掼蛋联机服务 · InstaBox 部署
+# 掼蛋 / 升级联机服务 · InstaBox 部署
 
 ## 现状
 
@@ -6,7 +6,8 @@
 - 部署目录（持久盘）：`/data/guandan-online`
 - 服务端口：`8081`（8080 是 Command Center，勿动）
 - 公网地址：`https://8081-agrf4u6h4dkcofu3a2x3lv3nuu.instabox.tech`
-- 服务：单端口 Node（`server/index.js`），HTTP 静态 + WebSocket `/ws` 共用
+- 服务：单端口 Node（`server/index.js`），HTTP 静态 + WebSocket `/ws` 共用，双游戏（掼蛋 / 升级）
+- **运行时依赖**：`shengji.html` 会被升级内核 `server/shengji-engine.js` 在 VM 里装载，打包白名单必须包含它（不只是源码，是运行时文件）
 
 ## 两个免费档硬约束
 
