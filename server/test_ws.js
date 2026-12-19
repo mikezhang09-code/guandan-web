@@ -108,10 +108,9 @@ function httpGet(port, pathname) {
     c1.send({ type: 'bogus' }); await sleep(80);
     check('未知指令报错', c1.errors().length > eb && /未知指令/.test(c1.errors().slice(-1)[0].error));
 
-    // 断线重连
+    // 快速重连: 新连接先接管 token, 旧连接稍后关闭也不能把座位踢下线
     const t3 = j3.token;
-    c3.close(); await sleep(100);
-    check('断线标离线', room.seats[2].connected === false);
+    check('重连前座位仍在线', room.seats[2].connected === true);
     const c3b = new Client(url); await c3b.ready();
     c3b.send({ type: 'join', code: created.code, name: '西2', token: t3 }); await sleep(100);
     const rej = c3b.last('joined');
@@ -119,6 +118,8 @@ function httpGet(port, pathname) {
     check('重连后在线', room.seats[2].connected === true);
     check('重连带当前视图', rej && rej.view && Array.isArray(rej.view.hand) && rej.view.hand.length > 0);
     check('重连发seat2视图', rej && rej.view.seat === 2);
+    c3.close(); await sleep(100);
+    check('旧连接晚关闭不影响新连接', room.seats[2].connected === true);
 
     // 清理
     [c1, c2, c3b].forEach(c => c.close());

@@ -189,6 +189,20 @@ function makeManager() {
     check(' 真人动作后自动托管(掼蛋)', !stuck && room.engine.deal.phase === 'over',
         (stuck || 'phase=' + room.engine.deal.phase) + ' turns=' + turns);
 }
+
+/* ---------- 用例 7c: 牌局中主动离开也必须自动托管 ---------- */
+{
+    const { room } = makeManager();
+    const a = room.join('真人');
+    room.ready(a.token, true);
+    room.start();
+    check(' 离开前轮到真人', room.isHumanOnline(room.engine.deal.currentPlayer));
+    const left = room.leave(a.token);
+    check(' 牌局中离开成功', left.ok === true);
+    check(' 离开后不在座位', room.seatOf(a.token) === -1);
+    check(' 离开后没有停在真人座位', room.engine.deal.phase === 'over'
+        || !room.isHumanOnline(room.engine.deal.currentPlayer));
+}
 {
     const { ShengjiEngine, seededShuffle: seedSj } = require('./shengji-engine.js');
     const mgr = new RoomManager({ ai });

@@ -221,24 +221,33 @@
     return false;
   }
   function connect() {
-    try { ws = new WebSocket(wsURL()); } catch (e) { scheduleReconnect(); return; }
+    var socket;
+    try { socket = new WebSocket(wsURL()); } catch (e) { scheduleReconnect(); return; }
+    ws = socket;
+    // 旧连接的 close/error 事件可能在新连接建立后才到达。只有当前
+    // socket 才能修改连接状态或安排下一次重连。
+    var isCurrent = function () { return ws === socket; };
     setConn(false, failCount ? '联机服务器唤醒中…（第 ' + (failCount + 1) + ' 次尝试）' : '连接中…');
-    ws.onopen = function () {
+    socket.onopen = function () {
+      if (!isCurrent()) return;
+      reconnectTimer = null;
       backoff = 500;
       failCount = 0;
       setConn(true, '已连接');
       if (pingTimer) clearInterval(pingTimer);
-      pingTimer = setInterval(function () { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping', t: Date.now() })); }, 25000);
+      pingTimer = setInterval(function () { if (isCurrent() && socket.readyState === 1) socket.send(JSON.stringify({ type: 'ping', t: Date.now() })); }, 25000);
       // 有会话则自动重连回原座位
       var s = loadSession();
       if (s) send({ type: 'join', code: s.code, name: s.name, token: s.token });
     };
-    ws.onmessage = function (e) {
+    socket.onmessage = function (e) {
+      if (!isCurrent()) return;
       var m;
       try { m = JSON.parse(e.data); } catch (err) { return; }
       handle(m);
     };
-    ws.onclose = function () {
+    socket.onclose = function () {
+      if (!isCurrent()) return;
       if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
       failCount++;
       /* 第一次失败可能是网络抖动; 反复失败多半是机器已闲置暂停, 探测一次把它叫醒 */
@@ -250,7 +259,7 @@
       }
       scheduleReconnect();
     };
-    ws.onerror = function () {};
+    socket.onerror = function () {};
   }
   function scheduleReconnect() {
     if (reconnectTimer) clearTimeout(reconnectTimer);

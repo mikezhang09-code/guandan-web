@@ -58,6 +58,9 @@ function createServer(opt = {}) {
     const mgr = new RoomManager();
     // 连接 -> {token, code, seat}; 房间推送通过 room.send 按座位找到连接
     const connInfo = new WeakMap();
+    // 一个 token 同时只能有一个有效连接。浏览器重连时, 旧连接的 close
+    // 事件可能晚于新连接到达, 不能让它把已经恢复的座位再次标成离线。
+    const currentConn = new Map();
 
     const httpServer = http.createServer(serveStatic);
 
@@ -74,7 +77,8 @@ function createServer(opt = {}) {
         },
         onClose: conn => {
             const info = connInfo.get(conn);
-            if (info && info.token) {
+            if (info && info.token && currentConn.get(info.token) === conn) {
+                currentConn.delete(info.token);
                 const room = mgr.get(info.code);
                 if (room) room.onDisconnect(info.token);
             }
@@ -84,6 +88,11 @@ function createServer(opt = {}) {
 
     function bind(conn, room, seat, token) {
         connInfo.set(conn, { code: room.code, seat, token });
+        const previous = currentConn.get(token);
+        currentConn.set(token, conn);
+        // 同一浏览器快速重连时主动收掉旧连接。onClose 会被触发, 但上面的
+        // currentConn 守卫会忽略旧连接的断线通知。
+        if (previous && previous !== conn) previous.destroy();
         // 房间从此座位推送 -> 该连接。断线后 connected=false, pushSeat 自动跳过。
         room.send = (s, payload) => {
             for (const c of ws.connections) {
@@ -130,29 +139,41 @@ function createServer(opt = {}) {
         }
 
         if (!info || !info.token) { reply(conn, { type: 'error', error: '请先加入房间' }); return; }
+        // 旧连接即使还没收到 close, 也不能继续代表已经重连的座位发动作。
+        if (currentConn.get(info.token) !== conn) {
+            reply(conn, { type: 'error', error: '连接已更新, 请使用最新页面' });
+            return;
+        }
         const room = mgr.get(info.code);
         if (!room || room.seatOf(info.token) !== info.seat) {
             reply(conn, { type: 'error', error: '会话已失效, 请重新加入' }); return;
         }
 
         let r;
-        switch (type) {
-            case 'ready': r = room.ready(info.token, msg.value !== false); break;
-            case 'start': r = room.start(); break;
-            case 'play': r = room.play(info.token, msg.cards); break;
-            case 'pass': r = room.pass(info.token); break;
-            case 'return': r = room.submitReturn(info.token, msg.cardId); break;
-            case 'declare': r = room.declare(info.token, msg.suit, msg.strength); break;
-            case 'confirmDeclare': r = room.confirmDeclare(info.token); break;
-            case 'skipDeal': r = room.skipDeal(info.token); break;
-            case 'hint': r = room.hint(info.token); break;
-            case 'bury': r = room.bury(info.token, msg.cards); break;
-            case 'next': r = room.nextDeal(info.token); break;
-            case 'leave': r = room.leave(info.token); break;
-            default: reply(conn, { type: 'error', error: '未知指令: ' + type }); return;
+        try {
+            switch (type) {
+                case 'ready': r = room.ready(info.token, msg.value !== false); break;
+                case 'start': r = room.start(); break;
+                case 'play': r = room.play(info.token, msg.cards); break;
+                case 'pass': r = room.pass(info.token); break;
+                case 'return': r = room.submitReturn(info.token, msg.cardId); break;
+                case 'declare': r = room.declare(info.token, msg.suit, msg.strength); break;
+                case 'confirmDeclare': r = room.confirmDeclare(info.token); break;
+                case 'skipDeal': r = room.skipDeal(info.token); break;
+                case 'hint': r = room.hint(info.token); break;
+                case 'bury': r = room.bury(info.token, msg.cards); break;
+                case 'next': r = room.nextDeal(info.token); break;
+                case 'leave': r = room.leave(info.token); break;
+                default: reply(conn, { type: 'error', error: '未知指令: ' + type }); return;
+            }
+        } catch (err) {
+            console.error(`[room ${info.code}] ${type} failed:`, err && err.stack || err);
+            reply(conn, { type: 'error', error: '服务器暂时无法处理这一步, 请重试' });
+            return;
         }
         if (!r || !r.ok) reply(conn, { type: 'error', error: r ? r.error : '操作失败' });
         if (type === 'leave') {
+            currentConn.delete(info.token);
             connInfo.delete(conn);
             reply(conn, { type: 'left' });
         }

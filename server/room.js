@@ -62,6 +62,9 @@ class Room {
         this.tokens.delete(token);
         this.onEvent({ type: 'leave', room: this.code, seat });
         this.pushAll();
+        // 牌局中离开和断线一样需要立即托管。否则如果当前回合属于
+        // 这个座位, 其他在线玩家会永远等不到下一次 state。
+        if (this.started) this.autoDrive();
         return { ok: true };
     }
 
