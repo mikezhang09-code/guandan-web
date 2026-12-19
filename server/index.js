@@ -31,6 +31,17 @@ function serveStatic(req, res) {
     let pathname;
     try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
     catch { res.writeHead(400).end('bad request'); return; }
+    /* 健康检查: 供联机页在 GitHub Pages 等静态托管上跨域探测服务是否已唤醒。
+       带 CORS 头, 否则浏览器读不到状态(请求仍会发出, 但拿不到就绪信号)。 */
+    if (pathname === '/healthz') {
+        res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*'
+        });
+        res.end(JSON.stringify({ ok: true, service: 'guandan-online' }));
+        return;
+    }
     if (pathname === '/') pathname = '/index.html';
     const file = path.join(ROOT, pathname);
     if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403).end('forbidden'); return; }
