@@ -1,6 +1,6 @@
 # 🃏 扑克牌桌 · Card Table
 
-两个用两副牌玩的经典中式扑克游戏 —— **掼蛋** 和 **升级（拖拉机）**，纯前端实现，一人对三个电脑 AI，浏览器打开即玩。
+两个用两副牌玩的经典中式扑克游戏 —— **掼蛋** 和 **升级（拖拉机）**，纯前端实现，浏览器打开即玩。掼蛋有两种玩法：**单机**（一人对三个电脑 AI，打开即玩）和**联机**（多人对战，需启动 `server/index.js`，规则/AI 与单机共用一份真相）。
 
 🎮 **在线试玩**：https://mikezhang09-code.github.io/guandan-web/
 
@@ -47,8 +47,9 @@
 | 文件 | 说明 |
 |------|------|
 | `index.html` | 入口：选择游戏 |
-| `guandan.html` | 掼蛋游戏 |
+| `guandan.html` | 掼蛋单机游戏（一人对三 AI，行为冻结） |
 | `shengji.html` | 升级 / 拖拉机游戏 |
+| `online/guandan.html` | 掼蛋联机页（多人对战，需先启动 `server/index.js`；与单机页共用规则/AI） |
 | `help.html` | 规则与实例（掼蛋 / 升级 标签页切换） |
 | `theme.css` / `theme.js` | 共用主题（毡影 / 墨玉）与横竖屏切换 |
 | `gamelog.js` | 共用的「这手不对」导出和本地战绩统计 |
@@ -109,6 +110,8 @@ node server/test_ws.js                      # 端到端: 真实 WS 连接验证�
 ```
 
 信令：`create` / `join`(带 token 即重连) / `ready` / `start` / `play` / `pass` / `return` / `next` / `leave` / `ping`。服务端只接受意图并判定合法性，每条 `state` 按座位脱敏（只下发本人手牌）。空位与掉线座位由 AI 托管，房间4席未坐满也能开（至少一名真人准备即可）。
+
+**联机页**在 `online/guandan.html`（由服务端静态托管，浏览器打开 `http://<host>:8080/online/guandan.html`）。它复用 `rules.js` / `game-ui.js` / 主题，只发意图、只按脱敏视图渲染；玩家可坐任意座位，屏幕方位按相对位置映射（自己 → 右家 → 对家 → 队友）。token 存 localStorage，刷新自动重连回原座位。联机页与单机页 `guandan.html` 完全隔离——单机玩法与战绩保持不变。
 
 模拟脚本会同时跑 `HEAD` 和工作区两份文件并把指标并排打出来，方便确认改动没有引入非法出牌或丢牌：
 

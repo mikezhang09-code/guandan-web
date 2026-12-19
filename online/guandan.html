@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-game="guandan">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>掼蛋 · 联机对战</title>
+<script src="../theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&family=Noto+Serif+SC:wght@500;700;900&family=Sora:wght@500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../theme.css">
+<style>
+  /* 座位坐标 —— 与单机 guandan.html 一致; 视觉 token 与组件样式都在 theme.css */
+  #seat2 { top: 6px; left: 50%; transform: translateX(-50%); }
+  #seat1 { top: 38%; right: 4%; transform: translateY(-50%); }
+  #seat3 { top: 38%; left: 4%; transform: translateY(-50%); }
+  #seat0 { bottom: 2%; left: 50%; transform: translateX(-50%); display:none; }
+  .cg-stat { padding: 1px 6px; border-radius: 7px; border: 1px solid transparent; }
+  .cg-stat.cg-stat-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .cg-stat.cg-stat-on .cg-stat-lbl { color: var(--accent); font-weight: 700; }
+  .cg-ov-btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  .seat .name.mate::after { content: " · 队友"; color: var(--accent); }
+  #hand-area.myturn #hand { box-shadow: 0 0 0 2px var(--accent), 0 -6px 18px -8px var(--accent); border-radius: 12px; }
+  .cg-center.myturn { color: var(--accent); font-size: 20px; opacity: .9; }
+
+  /* 大厅 / 等待室 */
+  .gd-screen { position:absolute; inset:0; z-index:30; display:flex; align-items:center; justify-content:center; padding:20px; background:var(--felt); }
+  .gd-panel { width:min(430px,100%); background:var(--chip-bg); border:1px solid var(--panel-edge); border-radius:16px; padding:24px; box-shadow:0 18px 50px rgba(0,0,0,.42); }
+  .gd-panel h2 { margin:0 0 6px; font-family:var(--font-display); font-weight:var(--title-weight); font-size:20px; color:var(--ink); }
+  .gd-sub { color:var(--sub); font-size:12px; margin:0 0 18px; line-height:1.5; }
+  .gd-panel label { display:block; color:var(--sub); font-size:12px; margin-bottom:12px; }
+  .gd-panel input { width:100%; box-sizing:border-box; margin-top:5px; padding:10px 12px; font-family:var(--font-body); font-size:14px; color:var(--ink); background:var(--felt); border:1px solid var(--panel-edge); border-radius:10px; outline:none; }
+  .gd-panel input:focus { border-color:var(--accent); }
+  .gd-row { display:flex; gap:10px; margin-top:10px; }
+  .gd-row > button { flex:1; }
+  .gd-panel button { font-family:var(--font-body); font-size:13px; font-weight:700; padding:11px 14px; border:none; border-radius:10px; cursor:pointer; background:var(--accent); color:var(--turn-ink); }
+  .gd-panel button.ghost { background:transparent; color:var(--ink); border:1px solid var(--panel-edge); }
+  .gd-panel button:disabled { opacity:.42; cursor:not-allowed; }
+  .gd-sep { text-align:center; color:var(--sub); font-size:11px; margin:14px 0 2px; }
+  .gd-code { color:var(--accent); letter-spacing:.22em; font-family:var(--font-rank); }
+  .gd-seats { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:14px 0; }
+  .gd-seat { border:1px solid var(--panel-edge); border-radius:10px; padding:10px 12px; font-family:var(--font-body); font-size:12px; color:var(--ink); min-height:46px; }
+  .gd-seat .who { color:var(--sub); font-size:10.5px; display:block; margin-bottom:3px; }
+  .gd-seat .rdy { color:var(--accent); font-weight:700; }
+  .gd-seat .off { color:var(--card-red); }
+  .gd-conn { text-align:center; color:var(--sub); font-size:11px; margin-top:14px; }
+  .gd-conn.live { color:var(--accent); }
+  .gd-tip { color:var(--sub); font-size:11px; text-align:center; margin-top:12px; line-height:1.5; }
+  #connDot { width:8px; height:8px; border-radius:50%; background:var(--card-red); display:inline-block; margin-right:5px; }
+  #connDot.live { background:var(--accent); box-shadow:0 0 8px var(--accent); }
+</style>
+</head>
+<body>
+<div id="board">
+  <header class="cg-header">
+    <a class="cg-icon-btn" href="../index.html" aria-label="返回">‹</a>
+    <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
+    <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
+    <h1 class="cg-title">掼蛋 · 联机</h1>
+    <div class="cg-stats">
+      <div class="cg-stat" id="statYou"><span class="cg-stat-lbl" id="lblYou">你方</span><span class="cg-stat-val" id="lvlYou">2</span></div>
+      <div class="cg-stat" id="statOpp"><span class="cg-stat-lbl" id="lblOpp">对方</span><span class="cg-stat-val" id="lvlOpp">2</span></div>
+    </div>
+  </header>
+  <div class="cg-info" id="infoLine"><span id="connDot"></span><span id="connText">连接中…</span></div>
+  <div class="cg-event" id="eventLine"></div>
+
+  <div class="cg-table">
+    <div class="cg-center cg-center-watermark" id="center-hint">掼蛋</div>
+    <div class="seat" id="seat2"><span class="name">对家</span><div class="count"></div><div class="played"></div></div>
+    <div class="seat" id="seat1"><span class="name">右家</span><div class="count"></div><div class="played"></div></div>
+    <div class="seat" id="seat3"><span class="name">左家</span><div class="count"></div><div class="played"></div></div>
+    <div class="seat" id="seat0"><div class="played"></div></div>
+    <div class="cg-toast" id="toast"></div>
+  </div>
+
+  <div id="hand-area">
+    <div id="hand"></div>
+    <div id="controls">
+      <button id="btnPlay">出牌</button>
+      <button id="btnPass" class="ghost">不出</button>
+      <button id="btnHint" class="ghost">提示</button>
+      <button id="btnSort" class="ghost">理牌</button>
+      <button id="btnHelp" class="ghost">规则</button>
+      <button id="btnLeave" class="ghost">离开</button>
+    </div>
+  </div>
+
+  <!-- 大厅 -->
+  <div id="lobby" class="gd-screen">
+    <div class="gd-panel">
+      <h2>掼蛋 · 联机对战</h2>
+      <p class="gd-sub">4 人 2 队。分享房号即可同桌；空位或掉线由电脑自动托管。</p>
+      <label>你的昵称<input id="inpName" maxlength="12" placeholder="玩家" autocomplete="off"></label>
+      <div class="gd-row"><button id="btnCreate">创建房间</button></div>
+      <div class="gd-sep">或凭房号加入</div>
+      <div class="gd-row">
+        <input id="inpCode" maxlength="4" placeholder="房号（4 位）" style="text-transform:uppercase" autocomplete="off">
+        <button id="btnJoin" class="ghost" style="flex:0 0 auto">加入</button>
+      </div>
+      <div class="gd-conn" id="lobbyConn">连接中…</div>
+      <div class="gd-tip">提示：单机版仍在首页，一人对三 AI 的玩法完全保留。</div>
+    </div>
+  </div>
+
+  <!-- 等待室 -->
+  <div id="waiting" class="gd-screen" style="display:none">
+    <div class="gd-panel">
+      <h2>房间 <span class="gd-code" id="waitCode"></span></h2>
+      <p class="gd-sub">把房号发给朋友。所有人都准备好后，任一人点「开始」——空位交给电脑。</p>
+      <div class="gd-seats" id="waitSeats"></div>
+      <div class="gd-row">
+        <button id="btnReady">准备</button>
+        <button id="btnStart">开始牌局</button>
+      </div>
+      <div class="gd-row">
+        <button id="btnCopy" class="ghost">复制邀请链接</button>
+        <button id="btnLeaveWait" class="ghost">离开</button>
+      </div>
+      <div class="gd-conn" id="waitConn"></div>
+    </div>
+  </div>
+
+  <!-- 结算 / 提示 overlay -->
+  <div id="overlay"><div class="cg-modal">
+    <h2 id="ovTitle"></h2>
+    <div id="ovBody"></div>
+    <div class="cg-ov-btns"><button id="ovCancel" class="ghost" style="display:none">取消</button><button id="ovBtn">继续</button></div>
+  </div></div>
+</div>
+
+<script src="../rules.js"></script>
+<script src="../game-ui.js"></script>
+<script>
+/* 掼蛋联机前端 —— 只发意图, 只按 viewFor 的脱敏视图渲染。
+   座位相对化: 服务端 seat 固定 0..3, 我的座位是 mySeat; rel=(seat-mySeat+4)%4 决定屏幕方位
+   (rel 0=自己, 1=右家下家, 2=对家队友, 3=左家上家), 映射到的 DOM 编号就是 rel。 */
+(function () {
+  'use strict';
+
+  var SESSION_KEY = 'guandan_online_session_v1';
+  var NAME_KEY = 'guandan_online_name_v1';
+
+  var ws = null, reconnectTimer = null, backoff = 500, pingTimer = null;
+  var session = null;          // {code, token, name}
+  var mySeat = 0;
+  var seats = [null, null, null, null];   // occupancy
+  var view = null;
+  var selected = new Set();
+  var screen = 'lobby';        // lobby | waiting | table
+  var resultShown = false;
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------- 会话持久化 ---------- */
+  function loadSession() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { return null; }
+  }
+  function saveSession(s) {
+    session = s;
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) {}
+  }
+  function clearSession() {
+    session = null;
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+  }
+  function savedName() {
+    try { return localStorage.getItem(NAME_KEY) || ''; } catch (e) { return ''; }
+  }
+  function rememberName(n) {
+    try { localStorage.setItem(NAME_KEY, n); } catch (e) {}
+  }
+
+  /* ---------- WebSocket ---------- */
+  function wsURL() {
+    var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return proto + '//' + location.host + '/ws';
+  }
+  function setConn(live, text) {
+    $('connDot').classList.toggle('live', !!live);
+    $('connText').textContent = text;
+    $('lobbyConn').textContent = text;
+    $('lobbyConn').classList.toggle('live', !!live);
+    $('waitConn').textContent = live ? ('房号 ' + (session ? session.code : '') + ' · 已连接') : text;
+    $('waitConn').classList.toggle('live', !!live);
+  }
+  function send(obj) {
+    if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; }
+    CardTableUI.toast('尚未连接，稍候重试', 'warn');
+    return false;
+  }
+  function connect() {
+    try { ws = new WebSocket(wsURL()); } catch (e) { scheduleReconnect(); return; }
+    setConn(false, '连接中…');
+    ws.onopen = function () {
+      backoff = 500;
+      setConn(true, '已连接');
+      if (pingTimer) clearInterval(pingTimer);
+      pingTimer = setInterval(function () { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping', t: Date.now() })); }, 25000);
+      // 有会话则自动重连回原座位
+      var s = loadSession();
+      if (s) send({ type: 'join', code: s.code, name: s.name, token: s.token });
+    };
+    ws.onmessage = function (e) {
+      var m;
+      try { m = JSON.parse(e.data); } catch (err) { return; }
+      handle(m);
+    };
+    ws.onclose = function () {
+      setConn(false, '连接断开，正在重连…');
+      if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+      scheduleReconnect();
+    };
+    ws.onerror = function () {};
+  }
+  function scheduleReconnect() {
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(connect, backoff);
+    backoff = Math.min(backoff * 2, 8000);
+  }
+
+  /* ---------- 消息处理 ---------- */
+  function handle(m) {
+    switch (m.type) {
+      case 'hello': break;
+      case 'pong': break;
+      case 'created':
+        saveSession({ code: m.code, token: m.token, name: ($('inpName').value || '').trim() || savedName() || '玩家' });
+        rememberName(session.name);
+        mySeat = m.seat; seats = m.seats || seats;
+        showWaiting();
+        break;
+      case 'joined':
+        saveSession({ code: m.code, token: m.token, name: ($('inpName').value || '').trim() || savedName() || '玩家' });
+        rememberName(session.name);
+        mySeat = m.seat; seats = m.seats || seats;
+        if (m.reconnected) CardTableUI.toast('已重新连接牌桌', 'info');
+        if (m.view && m.view.phase && m.view.phase !== 'none') {
+          // 重连时服务端只在 joined 里带 view(此刻连接尚未 bind, 收不到 state 广播), 必须立即渲染
+          view = m.view; showTable(); renderAll();
+        } else {
+          showWaiting();
+        }
+        break;
+      case 'state':
+        seats = m.seats || seats;
+        view = m.view;
+        if (!view || view.phase === 'none') { showWaiting(); return; }
+        showTable(); renderAll();
+        break;
+      case 'error':
+        CardTableUI.toast(m.error || '操作失败', 'warn');
+        break;
+      case 'left':
+        clearSession(); view = null; selected.clear(); showLobby();
+        break;
+    }
+  }
+
+  /* ---------- 屏幕切换 ---------- */
+  function showLobby() {
+    screen = 'lobby';
+    $('lobby').style.display = 'flex';
+    $('waiting').style.display = 'none';
+    $('hand-area').style.display = 'none';
+    document.querySelector('.cg-table').style.display = 'none';
+    setConn(ws && ws.readyState === 1, ws && ws.readyState === 1 ? '已连接' : '连接中…');
+  }
+  function showWaiting() {
+    screen = 'waiting';
+    $('lobby').style.display = 'none';
+    $('waiting').style.display = 'flex';
+    $('hand-area').style.display = 'none';
+    document.querySelector('.cg-table').style.display = 'none';
+    $('waitCode').textContent = session ? session.code : '';
+    renderWaiting();
+    setConn(ws && ws.readyState === 1, ws && ws.readyState === 1 ? '已连接' : '连接中…');
+  }
+  function showTable() {
+    screen = 'table';
+    $('lobby').style.display = 'none';
+    $('waiting').style.display = 'none';
+    $('hand-area').style.display = '';
+    document.querySelector('.cg-table').style.display = '';
+  }
+
+  function nameOf(seat) {
+    var s = seats[seat];
+    return s ? s.name : (seat === (mySeat + 2) % 4 ? '对家' : '电脑');
+  }
+  function teamLabel(t) { return t === (mySeat % 2) ? '你方' : '对方'; }
+
+  function renderWaiting() {
+    var box = $('waitSeats'); box.innerHTML = '';
+    for (var rel = 0; rel < 4; rel++) {
+      var logical = (mySeat + rel) % 4;
+      var occ = seats[logical];
+      var d = document.createElement('div'); d.className = 'gd-seat';
+      var who = document.createElement('span'); who.className = 'who';
+      who.textContent = ['你', '右家', '对家（队友）', '左家'][rel] + ' · ' + (occ ? occ.name : '空位');
+      d.appendChild(who);
+      var st = document.createElement('span');
+      if (!occ) { st.className = 'off'; st.textContent = '电脑托管'; }
+      else if (!occ.connected) { st.className = 'off'; st.textContent = '离线'; }
+      else if (occ.ready) { st.className = 'rdy'; st.textContent = '✓ 已准备'; }
+      else { st.textContent = '未准备'; }
+      d.appendChild(st);
+      box.appendChild(d);
+    }
+    var me = seats[mySeat];
+    $('btnReady').textContent = me && me.ready ? '取消准备' : '准备';
+  }
+
+  /* ---------- 牌桌渲染 ---------- */
+  function cardName(c) { return c.joker ? rankText(c) : rankText(c) + SUIT_SYM[c.suit]; }
+  function cardEl(c, cls) {
+    var d = document.createElement('button'); d.type = 'button'; d.setAttribute('aria-label', cardName(c));
+    if (cls) { d.tabIndex = -1; d.setAttribute('aria-hidden', 'true'); }
+    d.className = 'card ' + (cls || '') + ((c.joker || RED.has(c.suit)) ? ' red' : '') + (isWild(c, view.level) ? ' wild' : '');
+    if (c.joker) d.innerHTML = '<div class="r">' + (c.joker === 'B' ? '大' : '小') + '</div><div class="s">王</div>';
+    else d.innerHTML = '<div class="r">' + rankText(c) + '</div><div class="s">' + SUIT_SYM[c.suit] + '</div>';
+    return d;
+  }
+
+  function returnCandidates(hand) {
+    var cand = hand.filter(function (c) { return !c.joker && c.rank <= 10; });
+    if (!cand.length) cand = hand.filter(function (c) { return !c.joker && !isWild(c, view.level); });
+    if (!cand.length) cand = hand.filter(function (c) { return !isWild(c, view.level); });
+    if (!cand.length) cand = hand.slice();
+    return cand;
+  }
+
+  function renderSeat(rel) {
+    var logical = (mySeat + rel) % 4;
+    var seatEl = $('seat' + rel);
+    var nm = seatEl.querySelector('.name');
+    nm.textContent = nameOf(logical);
+    nm.classList.toggle('mate', logical % 2 === mySeat % 2 && rel !== 0);
+    seatEl.classList.toggle('turn', view.currentPlayer === logical && view.phase === 'play');
+    if (rel !== 0) {
+      var p = view.players[logical];
+      var occ = seats[logical];
+      seatEl.querySelector('.count').textContent = '剩 ' + p.count + ' 张' + (p.finished ? ' ✔' : '') + (occ && !occ.connected ? '（离线）' : '');
+    }
+    var pl = seatEl.querySelector('.played'); pl.innerHTML = '';
+    var p0 = view.players[logical];
+    if (p0.lastShown === 'pass') {
+      var s = document.createElement('div'); s.className = 'pass'; s.textContent = '不出'; pl.appendChild(s);
+    } else if (Array.isArray(p0.lastShown)) {
+      p0.lastShown.forEach(function (c) { pl.appendChild(cardEl(c, 'mini')); });
+    }
+  }
+
+  function renderHand() {
+    var h = $('hand'); h.innerHTML = '';
+    var myReturn = view.phase === 'return' && view.returnMode && view.returnMode.receiver === mySeat;
+    var legal = myReturn ? new Set(returnCandidates(view.hand).map(function (c) { return c.id; })) : null;
+    view.hand.forEach(function (c) {
+      var el = cardEl(c);
+      var isSel = selected.has(c.id);
+      if (isSel) el.classList.add('sel');
+      if (legal && !legal.has(c.id)) el.classList.add('dim');
+      el.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+      el.onclick = function () { toggleCard(c.id); };
+      h.appendChild(el);
+    });
+  }
+
+  function renderAll() {
+    [1, 2, 3].forEach(renderSeat);
+    var seat0 = $('seat0');
+    seat0.style.display = Array.isArray(view.players[mySeat].lastShown) || view.players[mySeat].lastShown === 'pass' ? 'block' : 'none';
+    var pl = seat0.querySelector('.played'); pl.innerHTML = '';
+    var mine = view.players[mySeat];
+    if (mine.lastShown === 'pass') {
+      var s = document.createElement('div'); s.className = 'pass'; s.textContent = '不出'; pl.appendChild(s);
+    } else if (Array.isArray(mine.lastShown)) {
+      mine.lastShown.forEach(function (c) { pl.appendChild(cardEl(c, 'mini')); });
+    }
+
+    $('lvlYou').textContent = valueName(view.teamLevels[mySeat % 2]);
+    $('lvlOpp').textContent = valueName(view.teamLevels[(mySeat + 1) % 2]);
+    $('statYou').classList.toggle('cg-stat-on', view.level === view.teamLevels[mySeat % 2]);
+    $('statOpp').classList.toggle('cg-stat-on', view.level === view.teamLevels[(mySeat + 1) % 2]);
+
+    var center = $('center-hint');
+    var myTurn = view.phase === 'play' && view.currentPlayer === mySeat && !view.finished;
+    var myReturn = view.phase === 'return' && view.returnMode && view.returnMode.receiver === mySeat;
+    center.classList.toggle('myturn', myTurn || myReturn);
+    if (myTurn || myReturn) {
+      center.textContent = myReturn ? '请还贡' : '轮到你出牌';
+    } else if (view.phase === 'return') {
+      center.textContent = '进贡中';
+    } else if (view.phase === 'over') {
+      center.textContent = '本局结束';
+    } else {
+      center.textContent = '第 ' + (view.finishedOrder.length + 1) + ' 名产生中';
+    }
+    $('hand-area').classList.toggle('myturn', myTurn || myReturn);
+
+    if (view.tribute && view.tribute.msgs && view.tribute.msgs.length) {
+      $('eventLine').textContent = view.tribute.msgs.join(' · ');
+    } else if (view.lastPlay) {
+      $('eventLine').textContent = nameOf(view.lastPlay.player) + ' 出了 ' + descText(view.lastPlay.desc);
+    } else {
+      $('eventLine').textContent = '';
+    }
+
+    renderHand();
+    updateControls();
+
+    if (view.phase === 'over') {
+      if (!resultShown) { resultShown = true; showResult(); }
+    } else {
+      resultShown = false;
+    }
+  }
+
+  function updateControls() {
+    if (screen !== 'table') return;
+    var myTurn = view.phase === 'play' && view.currentPlayer === mySeat && !view.finished;
+    var myReturn = view.phase === 'return' && view.returnMode && view.returnMode.receiver === mySeat;
+    var canLead = myTurn && !view.lastPlay;
+    $('btnPlay').textContent = myReturn ? '还贡' : '出牌';
+    $('btnPlay').disabled = myReturn ? (selected.size !== 1) : (!myTurn || selected.size === 0);
+    $('btnPass').disabled = !myTurn || !view.lastPlay;
+    $('btnHint').disabled = !(myTurn || myReturn);
+    $('btnSort').disabled = view.phase !== 'play';
+  }
+
+  function toggleCard(id) {
+    if (view.phase === 'return') {
+      selected = new Set([id]);   // 还贡只能选一张
+    } else {
+      if (selected.has(id)) selected.delete(id); else selected.add(id);
+    }
+    renderHand(); updateControls();
+  }
+
+  /* ---------- 意图 ---------- */
+  function doPlay() {
+    var myReturn = view.phase === 'return' && view.returnMode && view.returnMode.receiver === mySeat;
+    if (myReturn) {
+      if (selected.size !== 1) return;
+      send({ type: 'return', cardId: Array.from(selected)[0] });
+    } else {
+      if (!selected.size) return;
+      send({ type: 'play', cards: Array.from(selected) });
+    }
+    selected.clear();
+  }
+  function doPass() { send({ type: 'pass' }); selected.clear(); }
+
+  function doHint() {
+    if (view.phase === 'return') {
+      var cand = returnCandidates(view.hand);
+      if (cand.length) { selected = new Set([cand[0].id]); renderHand(); updateControls(); }
+      return;
+    }
+    var req = view.lastPlay ? view.lastPlay.desc : null;
+    var best = null;
+    view.hand.forEach(function () {}); // no-op: genMoves 需要数组, 下面直接调用
+    var moves = genMoves(view.hand, view.level);
+    moves.forEach(function (cards) {
+      var d = choosePlay(evaluateSelection(cards, view.level), req);
+      if (!d) return;
+      if (!req) {
+        var score = cards.length;   // 领出: 优先一手打掉更多牌
+        if (!best || score > best.score) best = { cards: cards, score: score };
+      } else {
+        var v = d.category === 'bomb' ? 1000 + d.strength : d.value;
+        if (!best || v < best.v) best = { cards: cards, v: v };
+      }
+    });
+    if (best) { selected = new Set(best.cards.map(function (c) { return c.id; })); renderHand(); updateControls(); }
+    else CardTableUI.toast('没有能压过的牌，考虑不出', 'info');
+  }
+
+  function doSort() {
+    if (view.phase !== 'play') return;
+    view.hand.sort(function (a, b) {
+      var wa = isWild(a, view.level) ? 0 : 1, wb = isWild(b, view.level) ? 0 : 1;
+      if (wa !== wb) return wa - wb;
+      if (a.rank !== b.rank) return b.rank - a.rank;
+      return a.suit < b.suit ? -1 : (a.suit > b.suit ? 1 : 0);
+    });
+    selected.clear(); renderHand(); updateControls();
+  }
+
+  function showResult() {
+    var r = view.result;
+    var title = r.matchOver ? (teamLabel(r.winner) + '获胜！') : '本局结束';
+    var body = '';
+    body += '<div style="font-family:var(--font-body);font-size:13px;line-height:1.9;color:var(--ink)">';
+    body += '<b>名次</b><br>';
+    r.order.forEach(function (s, i) {
+      body += (i + 1) + '. ' + nameOf(s) + (s % 2 === mySeat % 2 ? '（你方）' : '') + '<br>';
+    });
+    body += '</div>';
+    if (r.notes && r.notes.length) {
+      body += '<div style="margin-top:10px;font-family:var(--font-body);font-size:12px;color:var(--sub)">';
+      body += r.notes.map(function (n) { return n.replace(/team(\d)/g, function (_, t) { return teamLabel(+t); }); }).join('<br>');
+      body += '</div>';
+    }
+    var label = r.matchOver ? '返回大厅' : '下一局';
+    CardTableUI.showOverlay(title, body, function () {
+      if (r.matchOver) send({ type: 'leave' });
+      else send({ type: 'next' });
+    }, label);
+  }
+
+  /* ---------- 事件绑定 ---------- */
+  $('theme-toggle').onclick = function () { Theme.toggle(); syncThemeIcon(); };
+  $('orient-toggle').onclick = function () { Orient.cycle(); };
+  $('btnCreate').onclick = function () {
+    rememberName(($('inpName').value || '').trim() || savedName() || '玩家');
+    send({ type: 'create', name: ($('inpName').value || '').trim() || savedName() || '玩家' });
+  };
+  $('btnJoin').onclick = function () {
+    var code = ($('inpCode').value || '').trim().toUpperCase();
+    if (code.length !== 4) { CardTableUI.toast('请输入 4 位房号', 'warn'); return; }
+    rememberName(($('inpName').value || '').trim() || savedName() || '玩家');
+    send({ type: 'join', code: code, name: ($('inpName').value || '').trim() || savedName() || '玩家' });
+  };
+  $('inpCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('btnJoin').click(); });
+  $('btnReady').onclick = function () {
+    var me = seats[mySeat];
+    send({ type: 'ready', value: !(me && me.ready) });
+  };
+  $('btnStart').onclick = function () { send({ type: 'start' }); };
+  $('btnCopy').onclick = function () {
+    var link = location.origin + location.pathname + '?code=' + (session ? session.code : '');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(link).then(function () { CardTableUI.toast('邀请链接已复制', 'info'); },
+        function () { CardTableUI.showOverlay('邀请链接', link, function () {}, '关闭'); });
+    } else {
+      CardTableUI.showOverlay('邀请链接', link, function () {}, '关闭');
+    }
+  };
+  function leaveRoom() { send({ type: 'leave' }); }
+  $('btnLeave').onclick = leaveRoom;
+  $('btnLeaveWait').onclick = leaveRoom;
+  $('btnPlay').onclick = doPlay;
+  $('btnPass').onclick = doPass;
+  $('btnHint').onclick = doHint;
+  $('btnSort').onclick = doSort;
+  $('btnHelp').onclick = function () { window.open('../help.html#guandan', '_blank', 'noopener'); };
+
+  function syncThemeIcon() {
+    var b = $('theme-toggle');
+    b.textContent = Theme.get() === 'A' ? '☾' : '☀';
+    b.setAttribute('aria-label', '切换主题，当前' + (Theme.get() === 'A' ? '毡影' : '墨玉'));
+  }
+
+  /* ---------- 启动 ---------- */
+  $('inpName').value = savedName();
+  syncThemeIcon();
+  showLobby();
+  // URL 带 ?code=XXXX 时预填房号, 方便点邀请链接加入
+  try {
+    var q = new URLSearchParams(location.search).get('code');
+    if (q) $('inpCode').value = q.toUpperCase();
+  } catch (e) {}
+  connect();
+})();
+</script>
+</body>
+</html>
