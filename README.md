@@ -121,9 +121,11 @@ node server/test_ws.js                      # 掼蛋端到端: 真实 WS 连接�
 node server/test_ws_shengji.js              # 升级端到端: 叫主/埋底/出牌/重连
 ```
 
-`create` 带 `game: 'shengji'` 即建升级房（默认掼蛋）。信令：`create` / `join`(带 token 即重连) / `ready` / `start` / `play` / `pass` / `return` / `declare` / `confirmDeclare` / `bury` / `next` / `leave` / `ping`。服务端只接受意图并判定合法性，每条 `state` 按座位脱敏（只下发本人手牌）。空位与掉线座位由 AI 托管，房间4席未坐满也能开（至少一名真人准备即可）。
+`create` 带 `game: 'shengji'` 即建升级房（默认掼蛋）。信令：`create` / `join`(带 token 即重连) / `ready` / `start` / `play` / `pass` / `return` / `declare` / `confirmDeclare` / `skipDeal` / `hint` / `bury` / `next` / `leave` / `ping`。服务端只接受意图并判定合法性，每条 `state` 按座位脱敏（只下发本人手牌）。空位与掉线座位由 AI 托管，房间4席未坐满也能开（至少一名真人准备即可，点「开始」的人视为已准备）。
 
-**联机页**在 `online/guandan.html` 与 `online/shengji.html`（由服务端静态托管，浏览器打开 `http://<host>:8080/online/<游戏>.html`）。它们复用 `game-ui.js` / 主题，只发意图、只按脱敏视图渲染；玩家可坐任意座位，屏幕方位按相对位置映射（自己 → 右家 → 对家 → 队友）。升级页额外有抢主花色面板和庄家埋底界面。token 存 localStorage，刷新自动重连回原座位。联机页与单机页完全隔离——单机玩法与战绩保持不变。
+联机节奏由 `server/room.js` 的 `DEFAULT_PACE` 控制：电脑每出一手、每收一墩都单独推一帧（不能一口气算完只推最后一帧，否则玩家看到的就是"我出了牌，电脑都没动"）。玩家掉线 15 秒内不代打；全员离线则牌局暂停，30 分钟没人回来才回收房间。升级的抢主窗口要所有在线玩家都点「看好了」才会提前收官。测试里不传 `pace` 即为同步模式。
+
+**联机页**在 `online/guandan.html` 与 `online/shengji.html`（由服务端静态托管，浏览器打开 `http://<host>:8080/online/<游戏>.html`）。它们复用 `game-ui.js` / 主题，只发意图、只按脱敏视图渲染；玩家可坐任意座位，屏幕方位按相对位置映射（自己 → 右家 → 对家（队友） → 左家）；连接、重连与会话逻辑共用 `online/net.js`。升级页额外有抢主花色面板和庄家埋底界面。token 存 localStorage，刷新自动重连回原座位。联机页与单机页完全隔离——单机玩法与战绩保持不变。
 
 模拟脚本会同时跑 `HEAD` 和工作区两份文件并把指标并排打出来，方便确认改动没有引入非法出牌或丢牌：
 

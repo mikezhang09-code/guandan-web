@@ -250,5 +250,123 @@ function makeManager() {
     check(' 销毁房间', mgr.count() === 1 && mgr.get(r1.code) === null);
 }
 
-console.log(`\n房间层测试: ${pass} 通过 / ${fail} 失败`);
-process.exit(fail ? 1 : 0);
+/* ---------- 用例 9: 昵称清洗 ---------- */
+{
+    const { cleanName } = require('./room.js');
+    check(' 昵称限长', cleanName('一二三四五六七八九十一二三四', 'x').length === 12);
+    check(' 昵称非字符串用默认', cleanName({ a: 1 }, '东') === '东' && cleanName('  ', '东') === '东');
+}
+
+/* ---------- 用例 10: 等待室里离线的人不拦开局; 点开始即视为准备 ---------- */
+{
+    const { room } = makeManager();
+    const a = room.join('A'), b = room.join('B');
+    check(' 在线未准备者拦开局', room.start(a.token).ok === false);
+    room.disconnect(b.token);
+    check(' 离线者不拦开局', room.start(a.token).ok === true);
+}
+{
+    const { mgr, room } = makeManager();
+    const a = room.join('A');
+    check(' 失效 token 不占新座', room.join('A', 'bogus').code === 'SESSION_EXPIRED' && room.occupancy().filter(Boolean).length === 1);
+    check(' 未开局点下一局不抛异常', room.nextDeal(a.token).ok === false);
+    room.leave(a.token);
+    check(' 人走光即回收房间', mgr.get('TEST') === null);
+}
+
+/* ---------- 用例 11(异步): 节奏模式 —— 电脑的每一手都必须单独推给客户端 ----------
+   回归背景: 三家电脑的动作曾一口气算完只推最后一帧; 三家全过时桌面当场清空,
+   玩家看到的就是"我出了一张牌, 电脑都没有动"。 */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, ms = 3000) { const t = Date.now(); while (Date.now() - t < ms) { if (fn()) return true; await sleep(2); } return false; }
+const PACE = { ai: 5, trick: 10, tribute: 10, grace: 150 };
+function paced(game, seed) {
+    const mgr = new RoomManager({ ai, pace: PACE, idleMs: 60 });
+    const room = mgr.create({ code: 'PACE', game }).room, frames = [];
+    room.engine.shuffle = seededShuffle(seed);
+    room.send = (seat, msg) => { if (msg.type === 'state') frames.push({ seat, v: msg.view }); };
+    return { mgr, room, frames };
+}
+
+(async () => {
+    {
+        const { mgr, room, frames } = paced('guandan', 42);
+        const a = room.join('真人');
+        room.start(a.token);
+        check(' 节奏: 轮到真人', await until(() => room.engine.deal.currentPlayer === 0 && !room.engine.deal.lastPlay || room.engine.deal.currentPlayer === 0));
+        // 直接构造"我领出全桌最大的单张", 三家必然全过
+        const d = room.engine.deal;
+        d.players.forEach((p, i) => { p.hand = i === 0 ? R.makeDeck().filter(c => c.joker === 'B').slice(0, 1).concat(p.hand.slice(0, 5)) : p.hand.filter(c => !c.joker).slice(0, 1 + i); });
+        d.lastPlay = null; d.passed.clear(); d.currentPlayer = 0;
+        frames.length = 0;
+        const big = d.players[0].hand[0].id;
+        check(' 节奏: 领出大王', room.play(a.token, [big]).ok);
+        await until(() => frames.some(f => f.v.trickDone) && room.engine.deal.currentPlayer === 0);
+        const passed = frames.map(f => f.v.players.filter(p => p.lastShown === 'pass').length);
+        check(' 节奏: 三家不出逐帧可见', [0, 1, 2, 3].every(n => passed.includes(n)), passed.join(','));
+        check(' 节奏: 收墩前停留时我的牌还在桌上', frames.some(f => f.v.trickDone && Array.isArray(f.v.players[0].lastShown)));
+        check(' 节奏: 收墩后牌权回到我', room.engine.deal.currentPlayer === 0 && !room.engine.deal.lastPlay);
+        mgr.destroy('PACE');
+    }
+    for (const game of ['guandan', 'shengji']) {
+        // 单人开房打完整局, 每一帧桌面上最多只多出一手牌
+        const { mgr, room, frames } = paced(game, 20);
+        const a = room.join('真人');
+        if (game === 'shengji') room.engine.instantDeal = true;
+        room.start(a.token);
+        let bad = null, last = Date.now(), n = 0;
+        while (room.engine.deal.phase !== 'over' && !bad) {
+            const dd = room.engine.deal;
+            if (frames.length !== n) { n = frames.length; last = Date.now(); }
+            if (Date.now() - last > 1500) { bad = '静止: ' + dd.phase + ' cur=' + dd.currentPlayer; break; }
+            if (dd.phase === 'declare') { room.confirmDeclare(a.token); continue; }
+            if (room.waitingSeat() === 0) {
+                let r;
+                if (game === 'shengji') r = dd.phase === 'bury' ? room.bury(a.token, room.engine.hint(0)) : room.play(a.token, room.engine.hint(0));
+                else { const h = ai.hints(room.engine, 0); r = h.options.length && !h.pass ? room.play(a.token, h.options[0]) : room.pass(a.token); }
+                if (!r.ok) bad = '真人动作被拒: ' + r.error;
+            }
+            await sleep(1);
+        }
+        check(` 节奏: ${game} 单人整局打完`, !bad && room.engine.deal.phase === 'over', bad);
+        const played = f => f.v.players.reduce((s, p) => s + p.count, 0);
+        const inPlay = frames.filter(f => f.v.phase === 'play' || f.v.phase === 'over');
+        const moves = f => f.v.players.map(p => p.count);
+        let multi = 0;
+        for (let i = 1; i < inPlay.length; i++) {
+            const x = moves(inPlay[i - 1]), y = moves(inPlay[i]);
+            if (x.filter((c, k) => c !== y[k]).length > 1) multi++;
+        }
+        check(` 节奏: ${game} 每帧最多一家出牌`, multi === 0, '合并帧=' + multi + '/' + inPlay.length + ' ' + played(inPlay[0]));
+        mgr.destroy('PACE');
+    }
+    {
+        // 单人掉线: 牌局暂停, 不能趁人不在把整局打完; 回来后继续
+        const { mgr, room } = paced('guandan', 7);
+        const a = room.join('真人');
+        room.start(a.token);
+        await until(() => room.waitingSeat() === 0);
+        const before = room.engine.deal.playedCards.length;
+        room.onDisconnect(a.token);
+        await sleep(40);
+        check(' 掉线: 全员离线时牌局暂停', room.engine.deal.playedCards.length === before && room.engine.deal.phase === 'play');
+        check(' 掉线: 重连后仍轮到我', room.join('真人', a.token).ok && room.waitingSeat() === 0);
+        room.onDisconnect(a.token);
+        await sleep(120);
+        check(' 全员离线超时后回收房间', mgr.get('PACE') === null);
+    }
+    {
+        // 双人: 一人掉线, 宽限期内不代打, 过后 AI 接手
+        const { mgr, room } = paced('guandan', 7);
+        const a = room.join('A'), b = room.join('B');
+        room.ready(b.token); room.start(a.token);
+        await until(() => room.waitingSeat() === 0);
+        room.onDisconnect(a.token);
+        await sleep(60);
+        check(' 掉线: 宽限期内不代打', room.waitingSeat() === 0);
+        check(' 掉线: 宽限期后 AI 接手', await until(() => room.waitingSeat() !== 0, 1000));
+        mgr.destroy('PACE');
+    }
+    console.log(`\n房间层测试: ${pass} 通过 / ${fail} 失败`);
+    process.exit(fail ? 1 : 0);
+})().catch(e => { console.error('测试异常:', e); process.exit(1); });

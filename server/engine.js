@@ -47,6 +47,9 @@ class GuandanEngine {
     /* opt: { shuffle(fn) } —— 注入洗牌器用于测试, 默认 crypto。 */
     constructor(opt = {}) {
         this.shuffle = opt.shuffle || cryptoShuffle;
+        // true: 一轮全过后先停在 trickDone(牌面保留), 由外层稍后调 finishTrick() 收墩 ——
+        // 否则最后几家的"不出"和整桌的牌在同一瞬间被清空, 玩家什么都看不到。
+        this.holdTrick = !!opt.holdTrick;
         this.resetMatch();
     }
 
@@ -67,6 +70,8 @@ class GuandanEngine {
         R.setUid(0);
         const deck = this.shuffle(R.makeDeck());
         this.deal = {
+            level: this.currentLevel, // 本局级牌: 结算后 currentLevel 已是下一局的, 视图要用这个
+            trickDone: null,          // 收墩停留中: {leader} (见 holdTrick)
             players: [0, 1, 2, 3].map(idx => ({ idx, hand: [], finished: false, lastShown: null })),
             currentPlayer: 0,
             lastPlay: null,          // {player, desc, cards}
@@ -110,7 +115,7 @@ class GuandanEngine {
         // 抗贡: 进贡方合计持有两张大王
         const bigJokers = payers.reduce((s, p) => s + d.players[p].hand.filter(c => c.joker === 'B').length, 0);
         if (bigJokers >= 2) {
-            d.tribute = { msgs: ['抗贡！进贡方持有两张大王，本局免进贡'], transfers: [] };
+            d.tribute = { msgs: ['抗贡！进贡方持有两张大王，本局免进贡'], transfers: [], events: [{ type: 'resist' }] };
             d.tributeLead = order[0];
             d.currentPlayer = order[0];
             return;
@@ -134,7 +139,8 @@ class GuandanEngine {
             info.push({ payer: x.payer, receiver: r, card });
             msgs.push(`${x.payer} 进贡 ${R.rankText(card)}${card.joker ? '' : R.SUIT_SYM[card.suit]} 给 ${r}`);
         });
-        d.tribute = { msgs, transfers: info };
+        // events 带绝对座位号, 由客户端换成各自视角的昵称(msgs 里是裸座位号, 只给日志/测试)
+        d.tribute = { msgs, transfers: info, events: info.map(t => ({ type: 'pay', from: t.payer, to: t.receiver, card: { ...t.card } })) };
         d.tributeLead = info[0].payer;
         d.pendingReturns = info.map(t => ({ payer: t.payer, receiver: t.receiver }));
         d.retIndex = 0;
@@ -152,6 +158,12 @@ class GuandanEngine {
         return cand;
     }
 
+    /* 托管还贡: 与单机 autoReturn 一致, 还最小的一张。 */
+    autoReturnCard(seat) {
+        return this.returnCandidates(seat).slice()
+            .sort((a, b) => R.rvCard(a, this.currentLevel) - R.rvCard(b, this.currentLevel))[0] || null;
+    }
+
     _processReturns() {
         const d = this.deal;
         while (d.retIndex < d.pendingReturns.length) {
@@ -161,7 +173,7 @@ class GuandanEngine {
                 d.returnMode = pr;
                 return;
             }
-            this._applyReturn(pr, this.returnCandidates(pr.receiver)[0]);
+            this._applyReturn(pr, this.autoReturnCard(pr.receiver));
             d.retIndex++;
         }
         this._finalizeTribute();
@@ -172,6 +184,7 @@ class GuandanEngine {
         if (!card) throw new Error('还贡候选为空');
         d.players[pr.receiver].hand = d.players[pr.receiver].hand.filter(c => c.id !== card.id);
         d.players[pr.payer].hand.push(card);
+        d.tribute.events.push({ type: 'return', from: pr.receiver, to: pr.payer, card: { ...card } });
         d.tribute.msgs.push(`${pr.receiver} 还贡 ${R.rankText(card)}${card.joker ? '' : R.SUIT_SYM[card.suit]} 给 ${pr.payer}`);
     }
 
@@ -276,14 +289,26 @@ class GuandanEngine {
                     const mate = partner(leader);
                     leader = d.players[mate].finished ? this._nextActive(leader) : mate;
                 }
-                d.lastPlay = null;
-                d.passed.clear();
-                d.players.forEach(p => { p.lastShown = null; });
-                d.currentPlayer = leader;
+                d.trickDone = { leader };
+                d.currentPlayer = -1;       // 停留期间谁都不能出牌
+                if (!this.holdTrick) this.finishTrick();
                 return;
             }
         }
         d.currentPlayer = this._nextActive(d.currentPlayer);
+    }
+
+    /* 收墩: 清空桌面, 牌权交给赢家。 */
+    finishTrick() {
+        const d = this.deal;
+        if (!d || !d.trickDone) return false;
+        const leader = d.trickDone.leader;
+        d.trickDone = null;
+        d.lastPlay = null;
+        d.passed.clear();
+        d.players.forEach(p => { p.lastShown = null; });
+        d.currentPlayer = leader;
+        return true;
     }
 
     _nextActive(i) {
@@ -351,9 +376,12 @@ class GuandanEngine {
         const self = d.players[seat];
         return {
             phase: d.phase,
-            level: this.currentLevel,
+            level: d.level,
+            nextLevel: this.currentLevel,
             teamLevels: this.teamLevels.slice(),
             currentPlayer: d.currentPlayer,
+            trickDone: d.trickDone ? { ...d.trickDone } : null,
+            playedCount: d.playedCards.length,
             seat,
             hand: self.hand.map(c => ({ ...c })),
             finished: self.finished,
@@ -374,7 +402,7 @@ class GuandanEngine {
             passedSeats: [...d.passed],
             finishedOrder: d.finishedOrder.map(p => p.idx),
             returnMode: d.returnMode ? { ...d.returnMode } : null,
-            tribute: d.tribute ? { msgs: d.tribute.msgs.slice() } : null,
+            tribute: d.tribute ? { msgs: d.tribute.msgs.slice(), events: d.tribute.events.map(e => ({ ...e })) } : null,
             result: d.result ? { ...d.result } : null,
             matchOver: this.matchOver,
             winner: this.winner

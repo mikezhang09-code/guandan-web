@@ -154,13 +154,13 @@ const won = Object.assign(trickFrame([]), {recentTricks:[{winner:3, points:20, c
 check('收墩声带分与我方标记', (ev = d(trickFrame([pair,follow]), won, 'shengji'))
     .some(e => e.sfx === 'collect' && e.seat === 3 && e.info.points === 20 && e.info.ours === true), JSON.stringify(ev));
 check('本局结算: 庄家非我方 → lose', (ev = d(trickFrame([]), Object.assign(trickFrame([]),
-    {phase:'over', result:{defPoints:40, declarerTeam:0, gameOver:false}}), 'shengji'))
+    {phase:'over', result:{defPoints:40, dealerTeam:0, who:0, declarerTeam:0, gameOver:false}}), 'shengji'))
     .some(e => e.sfx === 'lose'), JSON.stringify(ev));
 check('本局结算: 闲家上台且是我方 → win', (ev = d(trickFrame([]), Object.assign(trickFrame([]),
-    {phase:'over', result:{defPoints:120, declarerTeam:0, gameOver:false}}), 'shengji'))
+    {phase:'over', result:{defPoints:120, dealerTeam:0, who:1, declarerTeam:1, gameOver:false}}), 'shengji'))
     .some(e => e.sfx === 'win'), JSON.stringify(ev));
 check('整场结算 victory', (ev = d(trickFrame([]), Object.assign(trickFrame([]),
-    {phase:'over', result:{defPoints:0, declarerTeam:1, gameOver:true}}), 'shengji'))
+    {phase:'over', result:{defPoints:0, dealerTeam:1, who:1, declarerTeam:1, gameOver:true}}), 'shengji'))
     .some(e => e.sfx === 'victory'), JSON.stringify(ev));
 
 /* ---------- 5. 掼蛋状态差分 ---------- */
@@ -176,7 +176,9 @@ check('过牌声 + 轮换不出播报', (ev = d(g1,g2,'guandan')).some(e => e.sf
     ev.some(e => typeof e.text === 'string'), JSON.stringify(ev));
 const g3 = Object.assign(gdBase(), g2, {tribute:{msgs:['抗贡！进贡方持有两张大王，本局免进贡']}});
 check('抗贡播报', (ev = d(g2,g3,'guandan')).some(e => e.text === '抗贡！') && ev.some(e => e.sfx === 'tribute'), JSON.stringify(ev));
-const g4 = Object.assign(gdBase(), g3, {returnMode:{payer:2}});
+const g4other = Object.assign(gdBase(), g3, {returnMode:{payer:2, receiver:0}});
+check('别人还贡不提醒我', !d(g3,g4other,'guandan').some(e => e.text === '请还贡'));
+const g4 = Object.assign(gdBase(), g3, {returnMode:{payer:2, receiver:1}});
 check('还贡播报', (ev = d(g3,g4,'guandan')).some(e => e.text === '请还贡'), JSON.stringify(ev));
 check('掼蛋结算: 我方头游 → win', (ev = d(g4, Object.assign(gdBase(), g4,
     {phase:'over', result:{winTeam:1, matchOver:false}}), 'guandan')).some(e => e.sfx === 'win'), JSON.stringify(ev));

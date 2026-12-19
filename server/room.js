@@ -15,12 +15,34 @@ function newToken() {
     return crypto.randomBytes(TOKEN_BYTES).toString('base64url');
 }
 
+/* 联机节奏(毫秒)。服务端必须一手一手地推: 如果把三家电脑的动作一口气算完只推最后一帧,
+   玩家看到的就是"我出了牌, 电脑都没动"(尤其三家全过、桌面立刻被清空时)。
+   grace: 玩家掉线后先等一会儿再由 AI 代打, 手机切后台/网络抖动不至于被抢着出牌。 */
+const DEFAULT_PACE = { ai: 900, trick: 1300, tribute: 2500, grace: 15000 };
+const STALE_SEAT_MS = 60 * 1000;          // 等待室里离线超过这么久的座位可以让给新人
+const ROOM_IDLE_MS = 30 * 60 * 1000;      // 全员离线这么久后回收房间
+const NAME_MAX = 12;
+
+/* 昵称来自客户端, 只信任"短的纯文本" */
+function cleanName(name, fallback) {
+    if (typeof name !== 'string') return fallback;
+    const n = Array.from(name.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim()).slice(0, NAME_MAX).join('');
+    return n || fallback;
+}
+
 /* 一个房间 = 一场掼蛋(match)。seats[i] = {token, name, connected, ready} 或 null(空位/AI)。 */
 class Room {
     constructor(code, opt = {}) {
         this.code = code;
         this.game = opt.game === 'shengji' ? 'shengji' : 'guandan';
-        this.engine = this.game === 'shengji' ? new ShengjiEngine() : new GuandanEngine();
+        /* pace 为空 = 同步模式(测试用): AI 动作一次性算完; 生产由 index.js 传入节奏 */
+        this.pace = opt.pace || null;
+        const eo = { holdTrick: !!this.pace };
+        this.engine = this.game === 'shengji' ? new ShengjiEngine(eo) : new GuandanEngine(eo);
+        this.engine.isHuman = seat => this.isHumanOnline(seat);
+        this._timer = null;                       // 下一步自动动作
+        this.confirmed = new Set();               // 升级抢主窗口: 已点"看好了"的座位
+        this._declSig = '';
         this.ai = opt.ai || new AIHost();
         this.send = opt.send || (() => {});       // (seat, msg) => void, 由上层注入
         this.onEvent = opt.onEvent || (() => {}); // (evt) => void, 房间生命周期事件(日志/清理)
@@ -30,28 +52,42 @@ class Room {
         this.createdAt = Date.now();
         // 升级: 逐张发牌推送 + 抢主窗口定时收官后继续 AI 托管
         if (this.game === 'shengji') {
-            this.engine.onDealStep = () => { if (this.started) this.pushAll(); };
-            this.engine.onFinishDeclare = () => { if (this.started) this.autoDrive(); };
+            this.engine.onDealStep = () => {
+                this.confirmed.clear();
+                if (this.started) this.pushAll();
+            };
+            this.engine.onFinishDeclare = () => {
+                this.confirmed.clear();
+                if (this.started) this.autoDrive();
+            };
         }
     }
 
     /* ---------- 座位与身份 ---------- */
     join(name, reconnectToken) {
         // 断线重连: token 命中原座位, 恢复连接, 不占新位
-        if (reconnectToken && this.tokens.has(reconnectToken)) {
-            const seat = this.tokens.get(reconnectToken);
-            this.seats[seat].connected = true;
-            this.seats[seat].name = name || this.seats[seat].name;
+        if (reconnectToken) {
+            if (!this.tokens.has(reconnectToken)) return { ok: false, code: 'SESSION_EXPIRED', error: '原座位已失效，请重新加入' };
+            const seat = this.tokens.get(reconnectToken), s = this.seats[seat];
+            s.connected = true;
+            s.offlineAt = 0;
+            s.name = cleanName(name, s.name);
             this.pushAll();
+            this.schedule();      // 取消可能已排好的代打, 或恢复全员离线时暂停的牌局
             return { ok: true, seat, token: reconnectToken, reconnected: true };
         }
-        const seat = this.seats.findIndex(s => s === null);
-        if (seat < 0) return { ok: false, error: '房间已满' };
+        let seat = this.seats.findIndex(s => s === null);
+        if (seat < 0 && !this.started) {
+            seat = this.seats.findIndex(s => !s.connected && Date.now() - s.offlineAt > STALE_SEAT_MS);
+            if (seat >= 0) this.tokens.delete(this.seats[seat].token);
+        }
+        if (seat < 0) return { ok: false, code: 'ROOM_FULL', error: '房间已满' };
         const token = newToken();
-        this.seats[seat] = { token, name: name || NAMES[seat], connected: true, ready: false };
+        this.seats[seat] = { token, name: cleanName(name, NAMES[seat]), connected: true, ready: false, offlineAt: 0 };
         this.tokens.set(token, seat);
         this.onEvent({ type: 'join', room: this.code, seat, name: this.seats[seat].name });
         this.pushAll();
+        this.schedule();          // 中途入座: 接手原本由 AI 托管的座位
         return { ok: true, seat, token };
     }
 
@@ -60,11 +96,11 @@ class Room {
         if (seat === undefined) return { ok: false, error: '不在房间中' };
         this.seats[seat] = null;
         this.tokens.delete(token);
-        this.onEvent({ type: 'leave', room: this.code, seat });
+        this.confirmed.delete(seat);
         this.pushAll();
-        // 牌局中离开和断线一样需要立即托管。否则如果当前回合属于
-        // 这个座位, 其他在线玩家会永远等不到下一次 state。
-        if (this.started) this.autoDrive();
+        // 牌局中离开后这个座位立即由 AI 接手, 否则其他玩家会永远等不到下一手
+        if (this.started) { this._checkConfirmed(); this.autoDrive(); }
+        this.onEvent({ type: 'leave', room: this.code, seat, empty: !this.seats.some(Boolean) });
         return { ok: true };
     }
 
@@ -72,6 +108,8 @@ class Room {
         const seat = this.tokens.get(token);
         if (seat === undefined || !this.seats[seat]) return;
         this.seats[seat].connected = false;
+        this.seats[seat].offlineAt = Date.now();
+        this.confirmed.delete(seat);
         this.onEvent({ type: 'disconnect', room: this.code, seat });
         this.pushAll();
     }
@@ -97,20 +135,22 @@ class Room {
 
     /* 是否四席坐满且都准备。空位由 AI 托管, 但开局需至少一名真人, 且所有真人已准备。 */
     canStart() {
-        const humans = this.seats.filter(s => s);
+        // 离线的人不拦开局(开局后按掉线托管), 否则有人关掉页面全桌都开不了
+        const humans = this.seats.filter(s => s && s.connected);
         if (!humans.length) return false;
         return humans.every(s => s.ready);
     }
 
-    start() {
+    /* 点「开始」的人视为已准备(token 可省略) */
+    start(token) {
         if (this.started) return { ok: false, error: '牌局已开始' };
-        if (!this.canStart()) return { ok: false, error: '还有玩家未准备' };
+        const seat = token === undefined ? -1 : this.seatOf(token);
+        if (seat >= 0) this.seats[seat].ready = true;
+        if (!this.canStart()) { this.pushAll(); return { ok: false, error: '还有玩家未准备' }; }
         this.started = true;
-        this.engine.isHuman = seat => !!(this.seats[seat] && this.seats[seat].connected);
         this.engine.resetMatch();
         this.engine.startDeal();
         this.onEvent({ type: 'start', room: this.code });
-        this.pushAll();
         this.autoDrive();
         return { ok: true };
     }
@@ -151,18 +191,28 @@ class Room {
         const seat = this.seatOf(token);
         if (seat < 0) return { ok: false, error: '不在房间中' };
         const r = this.engine.declare(seat, suit, strength);
-        if (r.ok) { this.pushAll(); this.autoDrive(); }
-        else this.pushSeat(seat);
+        if (r.ok) {
+            this.confirmed.clear();      // 主变了, 大家重新看牌
+            this.autoDrive();
+        } else this.pushSeat(seat);
         return r;
     }
 
     confirmDeclare(token) {
         if (this.game !== 'shengji') return { ok: false, error: '掼蛋没有叫主' };
-        if (this.seatOf(token) < 0) return { ok: false, error: '不在房间中' };
-        // 内核 confirmDeclare 会触发 onFinishDeclare -> autoDrive, 这里不重复托管
-        const r = this.engine.confirmDeclare();
-        if (!r.ok) this.pushSeat(this.seatOf(token));
-        return r;
+        const seat = this.seatOf(token);
+        if (seat < 0) return { ok: false, error: '不在房间中' };
+        if (this.engine.deal.phase !== 'declare') { this.pushSeat(seat); return { ok: false, error: '当前不是抢主窗口' }; }
+        // 所有在线真人都点了「看好了」才提前收官, 一个人不能掐掉别人的反主时间
+        this.confirmed.add(seat);
+        if (!this._checkConfirmed()) this.pushAll();
+        return { ok: true };
+    }
+
+    _checkConfirmed() {
+        if (this.game !== 'shengji' || this.engine.deal.phase !== 'declare' || !this.confirmed.size) return false;
+        for (let s = 0; s < 4; s++) if (this.isHumanOnline(s) && !this.confirmed.has(s)) return false;
+        return this.engine.confirmDeclare().ok;   // 触发 onFinishDeclare -> autoDrive
     }
 
     skipDeal(token) {
@@ -175,10 +225,12 @@ class Room {
     }
 
     hint(token) {
-        if (this.game !== 'shengji') return { ok: false, error: '掼蛋没有升级提示' };
         const seat = this.seatOf(token);
         if (seat < 0) return { ok: false, error: '不在房间中' };
-        this.send(seat, { type: 'hint', cards: this.engine.hint(seat) });
+        if (!this.started) return { ok: false, error: '牌局尚未开始' };
+        if (this.game === 'shengji') { this.send(seat, { type: 'hint', cards: this.engine.hint(seat) }); return { ok: true }; }
+        const h = this.ai.hints(this.engine, seat);
+        this.send(seat, { type: 'hint', cards: h.options[0] || [], options: h.options, pass: h.pass });
         return { ok: true };
     }
 
@@ -187,7 +239,7 @@ class Room {
         const seat = this.seatOf(token);
         if (seat < 0) return { ok: false, error: '不在房间中' };
         const r = this.engine.bury(seat, cardIds);
-        if (r.ok) { this.pushAll(); this.autoDrive(); }
+        if (r.ok) this.autoDrive();
         else this.pushSeat(seat);
         return r;
     }
@@ -195,51 +247,89 @@ class Room {
     nextDeal(token) {
         const seat = this.seatOf(token);
         if (seat < 0) return { ok: false, error: '不在房间中' };
-        if (this.engine.deal.phase !== 'over') return { ok: false, error: '本局尚未结束' };
+        if (!this.engine.deal || this.engine.deal.phase !== 'over') return { ok: false, error: '本局尚未结束' };
         if (this.engine.matchOver) return { ok: false, error: '本场已结束' };
         this.engine.nextDeal();
         this.onEvent({ type: 'nextDeal', room: this.code });
-        this.pushAll();
         this.autoDrive();
         return { ok: true };
     }
 
     /* ---------- 自动推进: 空位/掉线座位由 AI 托管, 直到轮到在线真人 ---------- */
+    /* 任何改变局面的动作之后都走这里: 先把当前局面推给全桌, 再安排下一步自动动作。 */
     autoDrive() {
-        // 升级内核自带托管推进(规则/AI 同源), 房间只负责收尾广播
-        if (this.game === 'shengji') {
-            this.engine.autoDrive(seat => this.isHumanOnline(seat));
+        if (this.game === 'shengji') this.engine.autoDeclare();
+        if (!this.pace) {
+            let guard = 0;
+            while (guard++ < 2000 && this.step()) { /* 同步模式: 一口气推进 */ }
             this.afterAction();
             return;
         }
-        let guard = 0;
-        while (guard++ < 400) {
-            const d = this.engine.deal;
-            if (!d || d.phase === 'over') break;
-
-            // 还贡阶段: 等真人提交; 非真人则由 AI 选一张合法还贡牌
-            if (d.phase === 'return') {
-                if (!d.returnMode) break;
-                const holder = d.returnMode.receiver;
-                if (this.isHumanOnline(holder)) break;
-                const cand = this.engine.returnCandidates(holder)[0];
-                if (!cand) break;
-                const r = this.engine.submitReturn(holder, cand.id);
-                if (!r.ok) break;
-                continue;
-            }
-
-            // 出牌阶段: 轮到的人离线 -> AI 托管
-            const seat = d.currentPlayer;
-            if (this.isHumanOnline(seat)) break;
-            const mv = this.ai.decide(this.engine, seat);
-            const r = mv && mv.cards && mv.cards.length
-                ? this.engine.play(seat, mv.cards.map(c => c.id))
-                : this.engine.pass(seat);
-            if (!r.ok) break; // 防御: 托管决策异常时停下, 避免死循环
-            if (d.phase === 'over') break;
-        }
         this.afterAction();
+        this.schedule();
+    }
+
+    /* 推进恰好一步(收墩 / AI 还贡 / AI 埋底 / AI 出一手); 该真人动作或本局已结束时返回 false。 */
+    step() {
+        const e = this.engine, d = e.deal;
+        if (!this.started || !d) return false;
+        if (this.game === 'shengji') return e.step();
+        if (d.trickDone) return e.finishTrick();
+        const seat = this.waitingSeat();
+        if (seat < 0 || this.isHumanOnline(seat)) return false;
+        if (d.phase === 'return') {
+            const c = e.autoReturnCard(seat);
+            return !!c && e.submitReturn(seat, c.id).ok;
+        }
+        let mv = null;
+        try { mv = this.ai.decide(e, seat); }
+        catch (err) { console.error(`[room ${this.code}] AI 决策异常, 改用兜底出法:`, err && err.stack || err); }
+        if (mv && mv.cards && mv.cards.length && e.play(seat, mv.cards.map(c => c.id)).ok) return true;
+        if (e.pass(seat).ok) return true;
+        // 领出不能"不出", AI 又没给出合法牌: 出最小单张, 绝不让全桌静止
+        const hand = d.players[seat].hand;
+        return !!hand.length && e.play(seat, [hand[hand.length - 1].id]).ok;
+    }
+
+    /* 当前在等哪个座位动作; 没有(发牌/收墩停留/已结束)则 -1 */
+    waitingSeat() {
+        const d = this.engine.deal;
+        if (!d || d.trickDone) return -1;
+        if (d.phase === 'return') return d.returnMode ? d.returnMode.receiver : -1;
+        if (d.phase === 'play' || d.phase === 'bury') return d.currentPlayer;
+        return -1;
+    }
+
+    /* 距离下一步自动动作的毫秒数; null = 不需要(等真人 / 已结束 / 全员离线则暂停牌局) */
+    _nextDelay() {
+        const d = this.engine.deal, p = this.pace;
+        if (!this.started || !d || !this.seats.some(s => s && s.connected)) return null;
+        if (d.trickDone) return p.trick;
+        const seat = this.waitingSeat();
+        if (seat < 0 || this.isHumanOnline(seat)) return null;
+        const s = this.seats[seat];
+        if (s) return Math.max(p.ai, p.grace - (Date.now() - s.offlineAt)); // 掉线宽限
+        if (this.game === 'guandan' && d.tribute && !d.playedCards.length) return p.tribute; // 留时间看进贡
+        return p.ai;
+    }
+
+    schedule() {
+        if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+        if (!this.pace) return;
+        const wait = this._nextDelay();
+        if (wait === null) return;
+        this._timer = setTimeout(() => {
+            this._timer = null;
+            // 定时器里的异常会打死整个进程(连带所有房间), 必须兜住
+            try { if (this.step()) this.autoDrive(); else this.pushAll(); }
+            catch (err) { console.error(`[room ${this.code}] 自动推进失败:`, err && err.stack || err); }
+        }, wait);
+    }
+
+    dispose() {
+        if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+        this.started = false;
+        this.engine.dispose?.();
     }
 
     isHumanOnline(seat) {
@@ -248,7 +338,8 @@ class Room {
 
     afterAction() {
         const d = this.engine.deal;
-        if (d && d.phase === 'over' && this.engine.matchOver) {
+        if (d && d.phase === 'over' && this.engine.matchOver && !this._matchOverSent) {
+            this._matchOverSent = true;
             this.onEvent({ type: 'matchOver', room: this.code, winner: this.engine.winner });
         }
         this.pushAll();
@@ -257,7 +348,7 @@ class Room {
     /* ---------- 脱敏推送: 每个座位只拿自己的视图 ---------- */
     pushSeat(seat) {
         if (!this.seats[seat] || !this.seats[seat].connected) return;
-        this.send(seat, { type: 'state', view: this.engine.viewFor(seat), seats: this.occupancy() });
+        this.send(seat, { type: 'state', view: this.engine.viewFor(seat), seats: this.occupancy(), confirmed: [...this.confirmed] });
     }
 
     pushAll() {
@@ -267,7 +358,10 @@ class Room {
     /* 掉线托管兜底: 连接断开时, 若正轮到该座位, 推进 AI。 */
     onDisconnect(token) {
         this.disconnect(token);
-        if (this.started) this.autoDrive();
+        if (!this.started) return;
+        this._checkConfirmed();          // 没点「看好了」的人掉线了, 剩下的人可能已全部确认
+        if (this.pace) this.schedule();  // 宽限期后才代打
+        else this.autoDrive();
     }
 
     summary() {
@@ -286,6 +380,8 @@ class RoomManager {
     constructor(opt = {}) {
         this.rooms = new Map();
         this.ai = opt.ai || new AIHost();
+        this.pace = opt.pace || null;
+        this.idleMs = opt.idleMs || ROOM_IDLE_MS;
     }
 
     code() {
@@ -301,19 +397,12 @@ class RoomManager {
     create(opt = {}) {
         const code = opt.code || this.code();
         if (this.rooms.has(code)) return { ok: false, error: '房号已存在' };
-        const room = new Room(code, { ai: this.ai, ...opt });
+        const room = new Room(code, { ai: this.ai, pace: this.pace, ...opt });
         this.rooms.set(code, room);
         room.onEvent = evt => {
             if (opt.onEvent) opt.onEvent(evt);
-            if (evt.type === 'matchOver') {
-                // 对局结束的房间延时回收, 给客户端看结算的时间
-                setTimeout(() => {
-                    if (this.rooms.get(code) === room && !room.seats.some(s => s && s.connected)) {
-                        room.engine.dispose?.();   // 停掉发牌/抢主定时器, 避免房间回收后空转
-                        this.rooms.delete(code);
-                    }
-                }, 10 * 60 * 1000).unref?.();
-            }
+            if (evt.type === 'leave' && evt.empty) this.destroy(code);        // 人都走了, 房间立即回收
+            else if (evt.type === 'disconnect') this._reapLater(room);
         };
         return { ok: true, room, code };
     }
@@ -322,9 +411,20 @@ class RoomManager {
         return this.rooms.get(String(code || '').toUpperCase()) || null;
     }
 
+    /* 全员离线满 ROOM_IDLE_MS 仍没人回来就回收, 否则弃局房间会一直占内存 */
+    _reapLater(room) {
+        if (room.seats.some(s => s && s.connected)) return;
+        clearTimeout(room._reapTimer);
+        room._reapTimer = setTimeout(() => {
+            if (this.rooms.get(room.code) === room && !room.seats.some(s => s && s.connected)) this.destroy(room.code);
+        }, this.idleMs);
+        room._reapTimer.unref?.();
+    }
+
     destroy(code) {
         const key = String(code || '').toUpperCase();
-        this.rooms.get(key)?.engine.dispose?.();
+        const room = this.rooms.get(key);
+        if (room) { clearTimeout(room._reapTimer); room.dispose(); }
         return this.rooms.delete(key);
     }
 
@@ -333,4 +433,4 @@ class RoomManager {
     }
 }
 
-module.exports = { Room, RoomManager, newToken, NAMES };
+module.exports = { Room, RoomManager, newToken, cleanName, NAMES, DEFAULT_PACE };

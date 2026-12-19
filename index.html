@@ -64,13 +64,12 @@
 </div>
 <script>
   var MUTE_KEY = 'game_sound_muted';
-  /* 联机入口: 本地/InstaBox 上用相对路径(同源); GitHub Pages 这类静态托管上没有 /ws,
+  /* 联机入口: 本地/局域网/InstaBox 上用相对路径(同源); GitHub Pages 这类静态托管上没有 /ws,
      直接跳到 InstaBox 公网地址, 免得进了页面才发现连不上。 */
   var ONLINE_HOST = '8081-agrf4u6h4dkcofu3a2x3lv3nuu.instabox.tech';
   (function () {
     var h = location.host || '';
-    var sameOrigin = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h) || h.indexOf('instabox.tech') >= 0;
-    if (sameOrigin) return;
+    if (h && !/(^|\.)github\.io$/i.test(h)) return;   // 与 online/net.js 的 serverHost 同口径
     document.querySelectorAll('a[data-online]').forEach(function (a) {
       a.href = 'https://' + ONLINE_HOST + '/online/' + a.getAttribute('data-online') + '.html';
     });

@@ -98,7 +98,13 @@ class Client {
     // 6. 提前收官叫主窗口
     // 四席真人时可能没人亮主 -> 按竞赛规则重洗重抓, 回到发牌阶段; 循环处理直到离开叫主
     for (let attempt = 0; attempt < 4; attempt++) {
+        // 一个人点「看好了」不能掐掉别人的反主时间; 全员点过才提前收官
         cs[0].send({ type: 'confirmDeclare' });
+        await sleep(150);
+        const half = cs[0].states().slice(-1)[0];
+        if (attempt === 0) check('单人确认不收官, 且下发确认名单', half.view.phase === 'declare' && half.confirmed.join() === '0',
+            half.view.phase + ' ' + JSON.stringify(half.confirmed));
+        cs.slice(1).forEach(c => c.send({ type: 'confirmDeclare' }));
         await sleep(300);
         const cur = cs[0].states().slice(-1)[0];
         if (!cur || cur.view.phase !== 'dealing') break;

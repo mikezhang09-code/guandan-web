@@ -126,6 +126,21 @@ Deliberate simplifications (documented in the README): following a longer tracto
 redeal). A failed throw costs `throwPenaltyPerCard` points per withdrawn card (user setting, 10/20/0, localStorage
 `shengji_throw_penalty`; `throwFailed` → `throwPenalty`, applied in `endDeal`); later deals with no declaration pick trump by flipping the kitty (`kittyTrumpSj`). Don't "fix" those without checking they're not deliberate scope decisions.
 
+## Online multiplayer (`server/`, `online/`)
+
+`node server/index.js --port 8080` serves the static files plus `/ws`. Clients only send intents; the server is
+authoritative (`server/engine.js` for Guandan, `server/shengji-engine.js` runs `shengji.html`'s script in a VM) and
+pushes a per-seat redacted view. Run all `server/test_*.js` after any change here (CI does too). Things that have bitten:
+
+- **Every AI move must be its own push.** `Room.step()` performs exactly one automatic action and `schedule()` paces
+  them (`DEFAULT_PACE`); with `pace` unset (tests) everything runs synchronously. A finished trick is held in
+  `deal.trickDone` (`currentPlayer === -1`) until `finishTrick()`.
+- VM strings in the Shengji engine (`__overlay` title/body) are written from seat 0's perspective and `endDeal` has
+  already switched `declarerTeam` to the next dealer: clients must use the structured `result` fields.
+- Timer callbacks must never throw (it kills every room); engine failures fall back to an always-legal play.
+- `online/net.js` owns the socket: every message expects a reply within 8s or it reconnects, so every server command
+  must answer with a push, a reply or an error.
+
 ## Voice phrase manifest
 
 `voices.js` is generated output. If a new spoken phrase is needed, add it in

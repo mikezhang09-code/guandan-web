@@ -89,6 +89,11 @@ class ShengjiEngine {
         this.htmlPath = opt.htmlPath || DEFAULT_HTML;
         this.shuffle = opt.shuffle || cryptoShuffle;
         this.instantDeal = !!opt.instantDeal;
+        // true: 四家出完先停在 trickDone(牌面保留), 由外层稍后调 finishTrick() 收墩
+        this.holdTrick = !!opt.holdTrick;
+        this._trickDone = null;          // {winner, points, last}
+        this.throwFail = null;           // 最近一次甩牌失败 {seq, seat, back, penalty}, 给全桌提示用
+        this._throwSeq = 0;
         this.isHuman = () => false;      // 由房间层设置: seat => 是否在线真人
         this.onFinishDeclare = null;     // 抢主窗口结束回调(房间层推送状态并继续托管)
         this.onDealStep = null;          // 每发一张牌的回调(房间层按座位推送脱敏视图)
@@ -180,6 +185,9 @@ class ShengjiEngine {
                    trumpSuit=null; declaration=null; declareSig=''; declareDeadline=0;`);
         this.matchOver = false;
         this.winner = null;
+        this._trickDone = null;
+        this._dealResult = null;
+        this.throwFail = null;
         this.deal = {phase: 'none', currentPlayer: -1, result: null};
         this.declareDeadline = 0;
     }
@@ -203,9 +211,15 @@ class ShengjiEngine {
         return this.snapshot();
     }
 
+    /* 定时器回调里抛异常会直接打死整个进程(连带所有房间), 一律兜住并记日志 */
+    _guard(label, fn) {
+        try { fn(); }
+        catch (err) { this.lastDriveError = label + ': ' + (err && err.message); console.error('[shengji]', label, err && err.stack || err); }
+    }
+
     _startDealTimer() {
         this._clearDealTimer();
-        this._dealTimer = setInterval(() => this._dealTick(), DEAL_MS);
+        this._dealTimer = setInterval(() => this._guard('deal', () => this._dealTick()), DEAL_MS);
     }
 
     /* 发一张牌 + 同源 AI 亮主判定; 满 100 张时补跑单机 dealStep 的 else 分支(生成底牌) */
@@ -255,10 +269,11 @@ class ShengjiEngine {
         // 8 秒窗口结束(与单机 DECLARE_WINDOW_MS 一致), 可被 confirmDeclare 提前结束
         this._timer = setTimeout(() => {
             this._timer = null;
-            if (this.deal.phase === 'declare') {
+            this._guard('declare', () => {
+                if (this.deal.phase !== 'declare') return;
                 this.finishDeclare();
                 if (this.onFinishDeclare) this.onFinishDeclare();
-            }
+            });
         }, DECLARE_WINDOW_MS);
     }
 
@@ -277,7 +292,7 @@ class ShengjiEngine {
         else if (st.phase === 'bury') { phase = 'bury'; currentPlayer = st.declarerSeat; }
         else if (st.phase === 'play') {
             phase = 'play';
-            currentPlayer = st.trickOrder.length ? st.trickOrder[Math.min(st.turnPos, 3)] : st.declarerSeat;
+            currentPlayer = this._trickDone ? -1 : st.trickOrder.length ? st.trickOrder[Math.min(st.turnPos, 3)] : st.declarerSeat;
         }
         // 结算后 VM 的 phase 仍是 'play', 用 __overlay 判定本局结束
         if (this._get('__overlay')) phase = 'over';
@@ -288,6 +303,7 @@ class ShengjiEngine {
             declaration: st.declaration, kittyCount: st.kitty, handCounts: st.hands,
             dealIdx: st.dealIdx,
             turnPos: st.turnPos, trickOrder: st.trickOrder,
+            trickDone: this._trickDone,
             result: phase === 'over' ? this._result() : null
         };
         if (phase === 'over') {
@@ -298,14 +314,24 @@ class ShengjiEngine {
 
     _result() {
         const o = this._get('__overlay');
-        const st = this._run(`({ defPoints: teamPoints[1-declarerTeam], declarerTeam, teamLevels:teamLevels.slice(),
-                                kittyPts:kitty.reduce((s,c)=>s+pts(c),0), gameOver })`);
+        /* endDeal 已把 declarerTeam/declarerSeat 换成"下一局的庄", 本局的庄闲与罚分要用结算前的快照。
+           title/body 是单机页以 0 号座位为"你方"写死的文案, 只留作日志, 客户端用下面的结构化字段自己排版。 */
+        const st = this._run(`({ declarerTeam, declarerSeat, teamLevels:teamLevels.slice(),
+                                kittyPts:kitty.reduce((s,c)=>s+pts(c),0), gameOver,
+                                final: SLOG && SLOG.result ? {...SLOG.result} : null })`);
+        const b = this._dealResult || {};
+        const fin = st.final || {};
         return {
             title: o ? o.title : '本局结束',
             body: o ? o.body : '',
             label: o ? o.label : '下一局',
-            defPoints: st.defPoints,
-            declarerTeam: st.declarerTeam,
+            defPoints: fin.defPoints === undefined ? b.basePoints : fin.defPoints, // 最终得分: 含扣底、甩牌罚分
+            basePoints: b.basePoints,        // 牌面抓分
+            bonus: b.bonus, kittyMult: b.mult,
+            penaltyDef: b.penaltyDef, penaltyDealer: b.penaltyDealer,
+            dealerTeam: b.dealerTeam, dealerSeat: b.dealerSeat, // 本局的庄
+            who: fin.who, gain: fin.gain,    // 本局胜方(守住/上台)与升级数
+            declarerTeam: st.declarerTeam, declarerSeat: st.declarerSeat, // 下一局的庄
             teamLevels: st.teamLevels,
             kittyPoints: st.kittyPts,
             gameOver: st.gameOver
@@ -467,12 +493,18 @@ class ShengjiEngine {
                     const tw=validateThrow(cards);
                     if(!tw.ok) return {ok:false,error:tw.why||'不是合法甩牌'};
                     const fail=throwBeatable(cards,tw.group,seat);
-                    if(fail){ const pen=throwFailed(seat,cards,fail); return {ok:false,error:'甩牌失败被压'+(pen?'，罚 '+pen+' 分':''),penalty:pen||0}; }
+                    if(fail){
+                        // 与单机一致: 甩牌失败强制打出被压的那一手并罚分, 而不是退回让玩家重试
+                        const pen=throwFailed(seat,cards,fail);
+                        commit(seat,fail);
+                        return {ok:true,throwFail:{seat, back:cards.length-fail.length, penalty:pen||0}};
+                    }
                 }
             }
             commit(seat,cards);
             return {ok:true};
         })()`);
+        if (r.throwFail) this._noteThrowFail(r.throwFail);
         if (r.ok) this._afterCommit();
         return r;
     }
@@ -482,80 +514,98 @@ class ShengjiEngine {
         const st = this._run(`({turnPos, trickLen:trick.length, hands:players.map(p=>p.hand.length)})`);
         if (st.trickLen === 4) {
             this._run('resolveTrick();');
-            const done = st.hands.every(n => n === 0);
-            if (done) {
-                this._run('endDeal();');
-                this._clearTimer();
-            } else {
-                const w = this._run('pendingNextLead');
-                // 赢墩者可能已出完最后一张 -> 领出权顺延给下一个有牌的座位,
-                // 否则领出 combo 为 null, 后面 aiFollow / trickWinner 无从判定。
-                const lead = this._run(`(()=>{ let s=${w};
-                    for(let i=0;i<4;i++){ if(players[s].hand.length) return s; s=(s+1)%4; }
-                    return ${w}; })()`);
-                this._run(`trick=[]; trickOrder=[${lead},(${lead}+1)%4,(${lead}+2)%4,(${lead}+3)%4]; turnPos=0;
-                           leadSeat=${lead}; players.forEach(p=>p.lastShown=null);`);
-            }
+            const r = this._run('({winner:recentTricksSj[0].winner, points:recentTricksSj[0].points})');
+            this._trickDone = {winner: r.winner, points: r.points, last: st.hands.every(n => n === 0)};
+            if (!this.holdTrick) { this.finishTrick(); return; }
         }
         this._syncDeal();
     }
 
+    /* 收墩: 清空桌面并由赢家领出; 最后一墩则进入结算 */
+    finishTrick() {
+        const td = this._trickDone;
+        if (!td) return false;
+        this._trickDone = null;
+        if (td.last) {
+            // 结算前快照: endDeal 会改写 declarerTeam/declarerSeat
+            this._dealResult = this._run(`(()=>{
+                const def=1-declarerTeam, kp=kitty.reduce((s,c)=>s+pts(c),0);
+                const dig=lastTrickInfo && team(lastTrickInfo.winner)===def && kp>0;
+                const mult=dig?kittyMultSj(lastTrickInfo.combo):1;
+                return {dealerTeam:declarerTeam, dealerSeat:declarerSeat, basePoints:teamPoints[def],
+                        mult, bonus:dig?kp*mult:0, penaltyDef:throwPenalty[def], penaltyDealer:throwPenalty[declarerTeam]};
+            })()`);
+            this._run('endDeal();');
+            this._clearTimer();
+        } else {
+            const w = this._run('pendingNextLead');
+            // 赢墩者可能已出完最后一张 -> 领出权顺延给下一个有牌的座位,
+            // 否则领出 combo 为 null, 后面 aiFollow / trickWinner 无从判定。
+            const lead = this._run(`(()=>{ let s=${w};
+                for(let i=0;i<4;i++){ if(players[s].hand.length) return s; s=(s+1)%4; }
+                return ${w}; })()`);
+            this._run(`trick=[]; trickOrder=[${lead},(${lead}+1)%4,(${lead}+2)%4,(${lead}+3)%4]; turnPos=0;
+                       leadSeat=${lead}; players.forEach(p=>p.lastShown=null);`);
+        }
+        this._syncDeal();
+        return true;
+    }
+
+    _noteThrowFail(info) { this.throwFail = {seq: ++this._throwSeq, ...info}; }
+
     /* ---------- AI 托管: 空位/掉线座位用同一份 AI 推进, 直到轮到在线真人 ---------- */
     autoDrive(isHuman) {
-        this.isHuman = isHuman || this.isHuman;
+        if (isHuman) this.isHuman = isHuman;
+        // 发牌由 _dealTimer 驱动, 抢主窗口由 _timer 收官; 这里只补 AI 亮主, 不推进
+        if (this.autoDeclare()) return;
         let guard = 0;
-        while (guard++ < 500) {
-            if (this.deal.phase === 'dealing' || this.deal.phase === 'declare') {
-                this._aiDeclarePass();
-                // 发牌由 _dealTimer 驱动, 抢主窗口由 _timer 收官; 这里只补 AI 亮主, 不推进
-                break;
-            }
-            if (this.deal.phase === 'bury') {
-                const seat = this.deal.declarerSeat;
-                if (this.isHuman(seat)) break;
-                this._run('aiBury();');
-                this._syncDeal();
-                continue;
-            }
-            if (this.deal.phase !== 'play') break;
-            const seat = this.deal.currentPlayer;
-            if (this.isHuman(seat)) break;
-            const ids = this._run(`(()=>{
+        while (guard++ < 500 && this.step()) { /* 一直推进到在线真人或本局结束 */ }
+    }
+
+    autoDeclare() {
+        if (this.deal.phase !== 'dealing' && this.deal.phase !== 'declare') return false;
+        this._aiDeclarePass();
+        return true;
+    }
+
+    /* 推进恰好一步(收墩 / AI 埋底 / AI 出一手); 没有可自动推进的事则返回 false。
+       房间层按节奏逐步调用, 让每一手牌都单独推给客户端。 */
+    step() {
+        if (this._trickDone) return this.finishTrick();
+        if (this.deal.phase === 'bury') {
+            if (this.isHuman(this.deal.declarerSeat)) return false;
+            this._run('aiBury();');
+            this._syncDeal();
+            return true;
+        }
+        if (this.deal.phase !== 'play') return false;
+        const seat = this.deal.currentPlayer;
+        if (this.isHuman(seat)) return false;
+        let ids = null;
+        try {
+            ids = this._run(`(()=>{
                 const seat=${seat}, pos=turnPos;
-                let cards = pos===0 ? aiLead(seat) : aiFollow(seat);
-                // 复刻单机 takeTurn 的甩牌防御: 甩牌会被压则改出被压的那手(并记罚分)
-                if(pos===0 && cards && cards.length && !detectCombo(cards)){
-                    const tw=validateThrow(cards);
-                    const fail=tw.ok ? throwBeatable(cards,tw.group,seat) : null;
-                    if(fail){ throwFailed(seat,cards,fail); cards=fail; }
-                    else if(!tw.ok){ cards=[cards[0]]; }  // 非法甩牌兜底: 单张必合法
-                }
+                const cards = pos===0 ? aiLead(seat) : aiFollow(seat);
+                // 非法甩牌兜底: 单张必合法; 会被压的甩牌由 play() 统一按"甩牌失败"处理
+                if(pos===0 && cards && cards.length && !detectCombo(cards) && !validateThrow(cards).ok) return [cards[0].id];
                 return cards && cards.length ? cards.map(c=>c.id) : null;
             })()`);
-            if (!ids || !ids.length) {
-                // 已出完牌的座位: 单机版靠 commit(seat, []) 凑满一墩 4 家纪录
-                const handLen = this._run(`players[${seat}].hand.length`);
-                if (handLen !== 0) {
-                    // 有牌却无决策: 不能静默停住(全桌会静止), 退到一定合法的兜底出法
-                    const fb = this._fallbackPlay(seat);
-                    if (!fb) { this.lastDriveError = `座位 ${seat} 无可用出法`; break; }
-                    if (!this.play(seat, fb).ok) { this.lastDriveError = `座位 ${seat} 兜底出牌被拒`; break; }
-                    continue;
-                }
-                this._run(`commit(${seat}, []);`);
-                this._afterCommit();
-                continue;
-            }
-            const r = this.play(seat, ids);
-            if (!r.ok) {
-                // AI 决策被内核拒绝: 静默 break 会让全桌静止, 改用一定合法的兜底再试一次
-                const fb = this._fallbackPlay(seat);
-                if (!fb || !this.play(seat, fb).ok) {
-                    this.lastDriveError = `座位 ${seat} 出牌被拒: ${r.error}`;
-                    break;
-                }
-            }
+        } catch (err) { console.error('[shengji] AI 决策异常, 改用兜底出法:', err && err.stack || err); }
+        if (ids && ids.length && this.play(seat, ids).ok) return true;
+        if (this._run(`players[${seat}].hand.length`) === 0) {
+            // 已出完牌的座位: 单机版靠 commit(seat, []) 凑满一墩 4 家纪录
+            this._run(`commit(${seat}, []);`);
+            this._afterCommit();
+            return true;
         }
+        // AI 无决策或被内核拒绝: 静默停住会让全桌静止, 退到一定合法的兜底出法
+        const fb = this._fallbackPlay(seat);
+        const r = fb ? this.play(seat, fb) : {ok: false, error: '无可用出法'};
+        if (!r.ok) {
+            this.lastDriveError = `座位 ${seat} 兜底出牌失败: ${r.error}`;
+            console.error('[shengji]', this.lastDriveError);
+        }
+        return r.ok;
     }
 
     /* 一定合法的兜底出法: 领出出最小单张, 跟牌用 forcedFollow(单机同源, 保证合法) */
@@ -578,6 +628,9 @@ class ShengjiEngine {
         if (this.matchOver) return {ok: false, error: '本场已结束'};
         this._clearTimer();
         this._clearDealTimer();
+        this._trickDone = null;
+        this._dealResult = null;
+        this.throwFail = null;
         this._run('__overlay=null; startDeal();');   // 内部先发第 1 张
         this.declareDeadline = 0;
         this._aiDeclarePass();
@@ -604,8 +657,15 @@ class ShengjiEngine {
             recent:recentTricksSj.slice(0,4), firstDeal, redeal:redealCount, declareLeft:declareLeft(), gameOver
         })`);
         const phase = this.deal.phase;
+        const result = phase === 'over' ? this._result() : null;
+        // 结算后 VM 里的庄家已换成下一局的, 视图仍按本局的庄展示
+        if (result && result.dealerSeat !== undefined) {
+            st.declarerSeat = result.dealerSeat; st.declarerTeam = result.dealerTeam;
+        }
         return {
             phase, seat,
+            trickDone: this._trickDone ? {...this._trickDone} : null,
+            throwFail: this.throwFail ? {...this.throwFail} : null,
             level: st.level, teamLevels: st.teamLevels,
             declarerSeat: st.declarerSeat, declarerTeam: st.declarerTeam,
             trumpSuit: st.trumpSuit, declaration: st.declaration,
@@ -621,7 +681,7 @@ class ShengjiEngine {
             declareOptions: (phase === 'declare' || phase === 'dealing')
                 ? this._run(`declareOptions(${seat}).filter(o=>canDeclare(${seat},o.suit,o.strength))`)
                 : [],
-            result: phase === 'over' ? this._result() : null,
+            result,
             matchOver: this.matchOver, winner: this.winner
         };
     }

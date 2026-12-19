@@ -176,8 +176,8 @@
     /* 结算 */
     if (next.phase === 'over' && prev.phase !== 'over' && next.result) {
       var res = next.result, myTeam = next.seat % 2;
-      if (res.gameOver) sfx(res.declarerTeam === myTeam ? 'victory' : 'defeat', 0, {}, out);
-      else sfx((res.defPoints < 80 ? res.declarerTeam : 1 - res.declarerTeam) === myTeam ? 'win' : 'lose', 0, {}, out);
+      if (res.gameOver) sfx(res.who === myTeam ? 'victory' : 'defeat', 0, {}, out);
+      else sfx(res.who === myTeam   /* who = 本局胜方; declarerTeam 已是下一局的庄, 不能用 */ ? 'win' : 'lose', 0, {}, out);
     }
   }
 
@@ -209,10 +209,12 @@
       sfx('tribute', 0, {}, out);
       var msgs = (next.tribute.msgs || []).join('');
       if (msgs.indexOf('抗贡') >= 0) say('抗贡！', 0, out);
-      else if (msgs.indexOf('还贡') >= 0) say('请还贡', 0, out);
-      else if (msgs.indexOf('进贡') >= 0) say('进贡', 0, out);
+      else if (msgs.indexOf('进贡') >= 0 && (!prev.tribute || prev.phase === 'over')) say('进贡', 0, out);
     }
-    if (next.returnMode && !prev.returnMode) say('请还贡', next.seat, out);
+    /* 只提醒真正要还贡的那个人 */
+    var mineNow = next.returnMode && next.returnMode.receiver === next.seat;
+    var mineBefore = prev.returnMode && prev.returnMode.receiver === next.seat;
+    if (mineNow && !mineBefore) say('请还贡', next.seat, out);
     /* 结算 */
     if (next.phase === 'over' && prev.phase !== 'over' && next.result) {
       var r = next.result, myTeam = next.seat % 2;

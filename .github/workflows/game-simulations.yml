@@ -17,11 +17,18 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22   # 联机端到端测试用到内置 WebSocket 客户端
       - name: Run rule unit cases
         run: node tools/test_rules.js
       - name: Run online voice tests
         run: node tools/test_online_sound.js
+      - name: Run online server tests
+        run: |
+          node server/test_engine.js
+          node server/test_shengji_engine.js
+          node server/test_room.js
+          node server/test_ws.js
+          node server/test_ws_shengji.js
       - name: Run seeded game simulations
         env:
           SIM_GAMES: 30

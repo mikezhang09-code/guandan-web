@@ -121,6 +121,45 @@ function httpGet(port, pathname) {
     c3.close(); await sleep(100);
     check('旧连接晚关闭不影响新连接', room.seats[2].connected === true);
 
+    // 同一座位在第二个标签页打开: 旧页必须收到 replaced, 否则两边自动重连互踢
+    check('旧连接收到 replaced', c3.has('replaced'));
+
+    // 恶意/异常输入不能打死进程
+    for (const bad of ['null', '1', '[]', '"x"', '{"type":"join","code":{}}', '{"type":"create","name":{"a":1}}', '{"type":"join","code":"' + created.code + '","token":{"x":1}}']) {
+        const cx = new Client(url); await cx.ready(); cx.ws ? cx.ws.send(bad) : cx.sock.send(bad); await sleep(30); cx.close();
+    }
+    const nul = await httpGet(port, '/%00.html');
+    check('空字节路径 404 且进程存活', nul.code === 404 && (await httpGet(port, '/healthz')).code === 200, 'HTTP ' + nul.code);
+    check('点目录不外泄', (await httpGet(port, '/.claude/settings.json')).code === 404);
+
+    // 用错游戏页 / 失效会话
+    const c4 = new Client(url); await c4.ready();
+    c4.send({ type: 'join', code: created.code, game: 'shengji', name: 'x' }); await sleep(50);
+    check('串游戏被拒', c4.errors().slice(-1)[0].code === 'WRONG_GAME');
+    c4.send({ type: 'join', code: created.code, token: 'stale', name: 'x' }); await sleep(50);
+    check('失效 token 明确报 SESSION_EXPIRED', c4.errors().slice(-1)[0].code === 'SESSION_EXPIRED');
+    c4.send({ type: 'join', code: 'ZZZZ', name: 'x' }); await sleep(50);
+    check('无此房间报 NO_ROOM', c4.errors().slice(-1)[0].code === 'NO_ROOM');
+
+    // 连点两次「创建」: 第一个房间不能留下幽灵玩家
+    c4.send({ type: 'create', name: 'x' }); c4.send({ type: 'create', name: 'x' }); await sleep(80);
+    const made = c4.msgs.filter(m => m.type === 'created');
+    check('重复建房回收旧房', made.length === 2 && app.mgr.get(made[0].code) === null && !!app.mgr.get(made[1].code));
+
+    // 掼蛋提示: 服务端同源 AI, 每条候选都能出
+    c4.send({ type: 'start' }); await sleep(50);
+    const r4 = app.mgr.get(made[1].code);
+    for (let i = 0; i < 60 && r4.waitingSeat() !== 0; i++) await sleep(100);
+    c4.send({ type: 'hint' }); await sleep(80);
+    const hint = c4.last('hint');
+    check('掼蛋提示返回候选', hint && Array.isArray(hint.options) && (hint.options.length > 0 || hint.pass), JSON.stringify(hint));
+    if (hint && hint.options.length) {
+        const eb4 = c4.errors().length;
+        c4.send({ type: 'play', cards: hint.options[hint.options.length - 1] }); await sleep(80);
+        check('按提示出牌合法', c4.errors().length === eb4, JSON.stringify(c4.errors().slice(eb4)));
+    }
+    c4.close();
+
     // 清理
     [c1, c2, c3b].forEach(c => c.close());
     await sleep(50);

@@ -13,6 +13,7 @@ class WsConnection {
         this.handlers = handlers;
         this.buf = Buffer.alloc(0);
         this.fragments = [];
+        this.fragBytes = 0;
         this.closed = false;
         this.lastActivity = Date.now();
         socket.on('data', d => this._onData(d));
@@ -23,18 +24,23 @@ class WsConnection {
     _close() {
         if (this.closed) return;
         this.closed = true;
+        this.buf = Buffer.alloc(0);
+        this.fragments = [];
         try { this.socket.end(); } catch { /* ignore */ }
+        // 对端已失联时 end() 永远等不到 FIN, 到点强拆, 免得半开连接堆积
+        setTimeout(() => { try { this.socket.destroy(); } catch { /* ignore */ } }, 3000).unref?.();
         this.handlers.onClose(this);
     }
 
     _onData(chunk) {
+        if (this.closed) return;
         this.buf = Buffer.concat([this.buf, chunk]);
         while (this._parseFrame()) { /* 消费所有完整帧 */ }
     }
 
     _parseFrame() {
         const b = this.buf;
-        if (b.length < 2) return false;
+        if (this.closed || b.length < 2) return false;
         const fin = (b[0] & 0x80) !== 0;
         const opcode = b[0] & 0x0f;
         const masked = (b[1] & 0x80) !== 0;
@@ -79,6 +85,8 @@ class WsConnection {
         }
         if (opcode === 10) return;      // pong
         if (opcode === 1 || opcode === 2 || opcode === 0) {
+            this.fragBytes = opcode === 0 ? this.fragBytes + payload.length : payload.length;
+            if (this.fragBytes > MAX_FRAME) { this._close(); return; }
             if (opcode === 0) {
                 this.fragments.push(payload);
                 if (!fin) return;
@@ -106,6 +114,13 @@ class WsConnection {
         }
         header[0] = 0x80 | opcode; // FIN + opcode
         this.socket.write(Buffer.concat([header, data]));
+    }
+
+    /* 正常关闭: 已写入的消息会先发完 */
+    close() {
+        if (this.closed) return;
+        this.send(Buffer.alloc(0), 8);
+        this._close();
     }
 
     ping() { this.send(Buffer.alloc(0), 9); }

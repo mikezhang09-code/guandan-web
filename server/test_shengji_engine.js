@@ -391,6 +391,51 @@ function testMultiDeals() {
     e._clearTimer();
 }
 
+/* ---------- 9. 甩牌失败: 强制打出被压的那一手并罚分(曾经只罚分、把牌退回让人重试) ---------- */
+function testThrowFail() {
+    section('甩牌失败');
+    const e = mk(5);
+    e.startDeal(); e.confirmDeclare(); e.autoDrive(() => false);   // 先跑到 VM 就绪
+    e.nextDeal(); e.confirmDeclare();
+    e.isHuman = () => true;
+    if (e.deal.phase === 'bury') e.bury(e.deal.declarerSeat, e.hint(e.deal.declarerSeat));
+    // 摆牌: 领出者甩 ♠A ♠3(非级牌), 下家有 ♠K → ♠3 会被压
+    e._run(`(()=>{ level=2; trumpSuit='H'; buildSeq(); const L=trickOrder[0]; let id=1000;
+        const c=(suit,rank)=>({id:id++,suit,rank,joker:null});
+        players.forEach((p,i)=>{ p.hand = i===L ? [c('S',14),c('S',3),c('D',4)] : [c('S',13),c('D',5),c('D',6)]; }); })()`);
+    e._syncDeal();
+    const seat = e.deal.currentPlayer, hand = e.viewFor(seat).hand;
+    const ids = hand.filter(c => c.suit === 'S').map(c => c.id), three = hand.find(c => c.rank === 3).id;
+    const r = e.play(seat, ids), v = e.viewFor(seat);
+    check('甩牌失败仍算出牌成功', r.ok === true, JSON.stringify(r));
+    check('只打出被压的那一张', v.trick.length === 1 && v.trick[0].cards.length === 1 && v.trick[0].cards[0].id === three, JSON.stringify(v.trick));
+    check('牌权交给下家', v.currentPlayer === (seat + 1) % 4, v.currentPlayer);
+    check('全桌可见甩牌失败与罚分', v.throwFail && v.throwFail.seat === seat && v.throwFail.back === 1 && v.throwFail.penalty === 10, JSON.stringify(v.throwFail));
+    e.dispose();
+}
+
+/* ---------- 10. 结算字段: endDeal 会把庄家换成下一局的, 结果必须仍按本局的庄闲算 ---------- */
+function testResultFields() {
+    section('结算字段');
+    let upset = 0, held = 0;
+    for (let seed = 1; seed <= 16; seed++) {
+        const e = mk(seed);
+        e.startDeal(); e.confirmDeclare();
+        const dealer = e._run('declarerSeat');
+        e.autoDrive(() => false);
+        const v = e.viewFor(0), r = v.result;
+        check('seed' + seed + ' 本局庄家不变', r.dealerSeat === dealer && v.declarerSeat === dealer && r.dealerTeam === dealer % 2);
+        check('seed' + seed + ' 得分可复算', r.defPoints === Math.max(0, r.basePoints + r.bonus - r.penaltyDef) + r.penaltyDealer, JSON.stringify(r));
+        check('seed' + seed + ' 胜方与得分一致', r.who === (r.defPoints < 80 ? r.dealerTeam : 1 - r.dealerTeam));
+        check('seed' + seed + ' 下局庄家正确', r.declarerSeat === (dealer + (r.defPoints < 80 ? 2 : 1)) % 4);
+        if (r.who === r.dealerTeam) held++; else upset++;
+        e.dispose();
+    }
+    check('守庄与上台两种结局都覆盖到', upset > 0 && held > 0, held + '/' + upset);
+}
+
+testThrowFail();
+testResultFields();
 testDeal();
 testDeclare();
 testDeclareWindow();

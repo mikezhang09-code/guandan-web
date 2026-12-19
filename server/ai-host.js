@@ -37,8 +37,42 @@ class AIHost {
     decide(engine, seat) {
         const d = engine.deal;
         if (!d || d.phase !== 'play' || d.players[seat].finished) return null;
-        const C = this.ctx;
-        // 注入局面(只给 aiMove 公开信息: 自己的手牌 + 各家剩余张数; 不复制作废牌)
+        this._inject(engine);
+        return vm.runInContext('aiMove(' + seat + ')', this.ctx, { filename: 'aiMove.js' });
+    }
+
+    /* 提示候选(与单机 onHint 同口径): 同一手牌去重, 第一条是 AI 自己会出的那手, 之后由小到大。
+       返回 {options:[[id..]..], pass: AI 是否倾向不出}; 每一条都保证能出。 */
+    hints(engine, seat, limit = 12) {
+        const d = engine.deal;
+        if (!d || d.phase !== 'play' || d.currentPlayer !== seat) return { options: [], pass: false };
+        this._inject(engine);
+        const r = vm.runInContext(`(()=>{
+            const hand=players[${Number(seat)}].hand, req=lastPlay?lastPlay.desc:null, byPlay=new Map();
+            const key=d=>d.category+'|'+d.type+'|'+d.len+'|'+d.value;
+            for(const m of genMoves(hand,currentLevel)){
+                const d=choosePlay(evaluateSelection(m,currentLevel),req);
+                if(!d||!compareBeat(d,req)) continue;
+                const c={cards:m,desc:d,wd:wildCount(m,currentLevel),bk:breakage(m,hand)}, k=key(d), cur=byPlay.get(k);
+                if(!cur || c.wd<cur.wd || (c.wd===cur.wd && c.bk<cur.bk)) byPlay.set(k,c);
+            }
+            const all=[...byPlay.values()], norm=all.filter(c=>c.desc.category==='normal');
+            let pool=norm.length?norm:all;
+            pool.sort(req
+                ? (a,b)=>(a.desc.value-b.desc.value)||(a.wd-b.wd)||(a.bk-b.bk)||(a.cards.length-b.cards.length)
+                : (a,b)=>(a.bk-b.bk)||(a.wd-b.wd)||(a.desc.value-b.desc.value)||(b.cards.length-a.cards.length));
+            const ai=aiMove(${Number(seat)});
+            if(ai) pool=[ai,...pool.filter(c=>key(c.desc)!==key(ai.desc))];
+            return JSON.stringify({options:pool.map(c=>c.cards.map(x=>x.id)), pass:!ai&&!!req});
+        })()`, this.ctx, { filename: 'hints.js' });
+        const out = JSON.parse(r);
+        out.options = out.options.slice(0, limit);
+        return out;
+    }
+
+    /* 注入局面(aiMove 只用公开信息: 自己的手牌 + 各家剩余张数) */
+    _inject(engine) {
+        const d = engine.deal, C = this.ctx;
         C.players = d.players.map(p => ({
             idx: p.idx,
             hand: p.hand.map(c => ({ ...c })),
@@ -50,8 +84,6 @@ class AIHost {
             cards: d.lastPlay.cards.map(c => ({ ...c }))
         } : null;
         C.currentLevel = engine.currentLevel;
-        C.uid = 1e9; // rules 的 uid 计数器, 决策不产生新牌, 给个大值避免碰撞即可
-        return vm.runInContext('aiMove(' + seat + ')', C, { filename: 'aiMove.js' });
     }
 }
 
