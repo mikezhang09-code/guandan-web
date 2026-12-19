@@ -180,9 +180,19 @@
   var sortMode = 'trump';
   var declareDeadline = 0, declareTicker = null, lastDeclSig = '', hadDeclaration = false, lastPhase = '';
   var lastViewPhase = '';
+  var lastRedeal = 0;
   /* 阶段切换时清掉选牌, 免得发牌/抢主时点的牌被带进出牌阶段 */
   function adoptView(v) {
     if (v && v.phase !== lastViewPhase) { selected.clear(); lastViewPhase = v.phase; }
+  }
+  /* 首局无人亮主 → 服务端按竞赛规则重洗重抓: 重置亮主播报状态并提示 */
+  function noteRedeal(v) {
+    var n = (v && v.redeal) || 0;
+    if (n > lastRedeal) {
+      lastDeclSig = ''; hadDeclaration = false;
+      CardTableUI.toast('首局无人亮主，重洗重抓（第 ' + n + ' 次）', 'info');
+    }
+    lastRedeal = n;
   }
 
   var $ = function (id) { return document.getElementById(id); };
@@ -297,7 +307,7 @@
         if (m.reconnected) CardTableUI.toast('已重新连接牌桌', 'info');
         if (m.view && m.view.phase && m.view.phase !== 'none') {
           var prevOnJoin = view;
-          view = m.view; adoptView(view); syncDeclareClock(view); showTable(); renderAll();
+          view = m.view; adoptView(view); noteRedeal(view); syncDeclareClock(view); showTable(); renderAll();
           if (window.OnlineSound) OnlineSound.onView(prevOnJoin, view, 'shengji');
         }
         else { syncDeclareClock(null); showWaiting(); }
@@ -308,6 +318,7 @@
         view = m.view;
         if (!view || view.phase === 'none') { syncDeclareClock(null); showWaiting(); return; }
         adoptView(view);
+        noteRedeal(view);
         syncDeclareClock(view);
         showTable(); renderAll();
         /* 真人配音: 前后两帧差分出亮主/埋底/出牌等事件, 按绝对座位选音色 */
@@ -320,7 +331,7 @@
         }
         break;
       case 'error': CardTableUI.toast(m.error || '操作失败', 'warn'); break;
-      case 'left': clearSession(); view = null; selected.clear(); lastViewPhase = ''; syncDeclareClock(null); showLobby(); break;
+      case 'left': clearSession(); view = null; selected.clear(); lastViewPhase = ''; lastRedeal = 0; syncDeclareClock(null); showLobby(); break;
     }
   }
 

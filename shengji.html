@@ -661,6 +661,8 @@ function openContextHelp(){
 /* ===== 发牌 / 亮主·反主 / 扣底 ===== */
 // 亮主强度: 级牌单张=1, 级牌对子=2(可反主), 小王对=3, 大王对=4(无主)。只能被更高强度压过。
 let dealPile=[], dealIdx=0, dealTimer=null, declaration=null, firstDeal=true, declareSig='';
+let redealCount=0;                             // 首局无人亮主连续重洗重抓次数
+const MAX_REDEAL=3;                            // 兜底: 连续多次仍无人亮主则翻底定主, 避免无限重发
 let declareDeadline=0, declareTick=null;          // 抢主窗口的倒计时(让 8 秒的等待有交代, 而不是干等)
 const DEAL_MS=130, DECLARE_WINDOW_MS=8000;
 function declareLeft(){ return Math.max(0, Math.ceil((declareDeadline-Date.now())/1000)); }
@@ -689,9 +691,10 @@ function showQuickStart(){
     ()=>{ localStorage.setItem('shengji_quickstart_seen','true'); dealStep(); }, '知道了，开始');
   return true;
 }
-function startDeal(){
+function startDeal(redeal){
   if(dealTimer){ clearTimeout(dealTimer); dealTimer=null; }
   stopDeclareTick(); declareDeadline=0;
+  if(!redeal) redealCount=0;                     // 新的一局重新计数
   level=teamLevels[declarerTeam]; buildSeq();
   trumpSuit=null; declaration=null; declareSig='';
   dealPile=shuffle(makeDeck());
@@ -702,9 +705,9 @@ function startDeal(){
   voidGroups=[0,1,2,3].map(()=>new Set());
   dealIdx=0; phase='deal';
   saveActiveSj();
-  log(`新一局：打 ${rankText({rank:level})}　发牌中…摸到级牌(${rankText({rank:level})})可亮主`);
+  log((redeal?'重洗重抓':'新一局')+`：打 ${rankText({rank:level})}　发牌中…摸到级牌(${rankText({rank:level})})可亮主`);
   renderAll();
-  if(!showQuickStart()) dealStep();
+  if(redeal || !showQuickStart()) dealStep();   // 重洗重抓不再弹新手引导
 }
 function dealStep(){
   if(dealIdx<100){
@@ -864,12 +867,19 @@ function confirmDeclareNow(){
 function finishDeclare(){
   dealTimer=null; stopDeclareTick(); declareDeadline=0;
   if(declaration){
+    redealCount=0;
     trumpSuit=declaration.suit;
     if(firstDeal){ declarerSeat=declaration.seat; declarerTeam=team(declarerSeat); }
-  } else if(firstDeal){
-    trumpSuit='NT'; declarerSeat=0; declarerTeam=0;     // 首局无人亮 → 你坐庄、无主(本游戏的简化, 正式规则是重新发牌)
+  } else if(firstDeal && redealCount<MAX_REDEAL){
+    // 首局无人亮主: 按竞赛规则重洗重抓(庄家、级别都不变, 重新发牌再抢主)。
+    // 兜底: 连续 MAX_REDEAL 次仍无人亮主才翻底定主, 避免极端情况下无限重发。
+    redealCount++;
+    log(`首局无人亮主，重洗重抓（第 ${redealCount} 次）`);
+    toast(`首局无人亮主，重洗重抓（第 ${redealCount} 次）`,'info',3200);
+    startDeal(true);
+    return;
   } else {
-    // 以后各局无人亮主: 底牌逐张翻开, 翻到级牌就定那门为主; 都不是级牌则按最大的一张(不算王)定主
+    // 以后各局(或首局连续多次仍无人亮主): 底牌逐张翻开, 翻到级牌就定那门为主; 都不是级牌则按最大的一张(不算王)定主
     const k=kittyTrumpSj(kitty);
     trumpSuit=k.suit;
     const shown=kitty.slice(0,k.idx+1);
@@ -1362,8 +1372,25 @@ function coversThrowShape(leadCards, cards){
 }
 function makeThrowCombo(sel,group){
   const {tractors, pairs}=decomposeThrow(sel);
-  const totalPairs=pairs.length + tractors.reduce((s,t)=>s+t.length,0);   // 扣底倍率按总对子数算, 不分是否连成拖拉机
-  return {type:'throw', size:sel.length, group, topVal:Math.max(...sel.map(tval)), pairs:totalPairs};
+  const totalPairs=pairs.length + tractors.reduce((s,t)=>s+t.length,0);   // 跟牌校验按总对子数算, 不分是否连成拖拉机
+  // 抠底按"张数最多的组合"算: 记下最长那条拖拉机有几对(没有拖拉机则为 0)
+  const maxTractor=tractors.reduce((m,t)=>Math.max(m,t.length),0);
+  return {type:'throw', size:sel.length, group, topVal:Math.max(...sel.map(tval)), pairs:totalPairs, maxTractor};
+}
+// 抠底倍数(中国升级竞赛规则·两副牌): 单张 2 倍、对子 4 倍、连对二连对 6 倍且每多一对 +2 倍;
+// 甩牌全为单张时 3 倍, 否则按其中张数最多的组合计算(最长拖拉机 > 对子)。
+function kittyMultSj(c){
+  if(!c) return 2;                                    // 拿不到牌型时按单张兜底
+  if(c.type==='single') return 2;
+  if(c.type==='pair') return 4;
+  if(c.type==='tractor') return 2*(c.size/2)+2;       // 二连对 6, 三连对 8, 四连对 10 …
+  if(c.type==='throw'){
+    const t=c.maxTractor|0;
+    if(t>=2) return 2*t+2;                            // 含拖拉机: 按最长的那条算
+    if(c.pairs>0) return 4;                           // 只有对子
+    return 3;                                         // 全是单张: 3 倍
+  }
+  return 2;
 }
 // 某些牌里在指定组内能凑出的对子数
 function countPairs(cards, group){
@@ -1538,9 +1565,7 @@ function endDeal(){
   // 扣底翻倍: 闲家赢最后一墩
   let kittyPts=kitty.reduce((s,c)=>s+pts(c),0), bonus=0, mult=1;
   if(lastTrickInfo && team(lastTrickInfo.winner)===def && kittyPts>0){
-    const c=lastTrickInfo.combo;
-    const pairs = !c ? 0 : c.type==='tractor' ? c.size/2 : c.type==='pair' ? 1 : c.type==='throw' ? (c.pairs||0) : 0;
-    mult=Math.pow(2, pairs+1);   // 抠底倍率=2^(对子数+1): 单张2 对子4 两连对8 三连对16 …
+    mult=kittyMultSj(lastTrickInfo.combo);   // 竞赛规则: 单张2 / 对子4 / 连对6起每多一对+2 / 甩牌3或按最长组合
     bonus=kittyPts * mult; d+=bonus;
   }
   const penDef=throwPenalty[def], penDec=throwPenalty[declarerTeam];

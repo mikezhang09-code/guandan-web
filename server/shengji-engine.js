@@ -350,6 +350,14 @@ class ShengjiEngine {
         this.declareDeadline = 0;
         this._run('finishDeclare();');   // 内部会 beginBury -> AI 座位自动 aiBury -> startPlay
         this._syncDeal();
+        // 首局无人亮主 → 内核按竞赛规则重洗重抓, 回到发牌阶段: 重新起发牌节奏并推全桌
+        if (this.deal.phase === 'dealing') {
+            this._aiDeclarePass();
+            this._syncDeal();
+            if (this.onDealStep) this.onDealStep();
+            if (this.instantDeal) this._finishDealing();
+            else this._startDealTimer();
+        }
     }
 
     _aiDeclarePass() {
@@ -541,7 +549,7 @@ class ShengjiEngine {
             trickOrder:trickOrder.slice(), turnPos, leadSeat,
             kitty:kitty.map(c=>({...c})), kittyCount:kitty.length,
             teamPoints:teamPoints.slice(), throwPenalty:throwPenalty.slice(),
-            recent:recentTricksSj.slice(0,4), firstDeal, declareLeft:declareLeft(), gameOver
+            recent:recentTricksSj.slice(0,4), firstDeal, redeal:redealCount, declareLeft:declareLeft(), gameOver
         })`);
         const phase = this.deal.phase;
         return {
@@ -555,7 +563,7 @@ class ShengjiEngine {
             trick: st.trick, trickOrder: st.trickOrder, turnPos: st.turnPos, leadSeat: st.leadSeat,
             kitty: phase === 'over' ? st.kitty : null, kittyCount: st.kittyCount,
             teamPoints: st.teamPoints, throwPenalty: st.throwPenalty,
-            recentTricks: st.recent, firstDeal: st.firstDeal,
+            recentTricks: st.recent, firstDeal: st.firstDeal, redeal: st.redeal,
             declareLeft: st.declareLeft,
             dealIdx: this.deal.dealIdx || 0, dealTotal: DEAL_TOTAL,
             declareOptions: (phase === 'declare' || phase === 'dealing')
@@ -573,7 +581,7 @@ class ShengjiEngine {
             hands:players.map(p=>p.hand.map(c=>({...c}))), kitty:kitty.map(c=>({...c})),
             trick:trick.map(t=>({seat:t.seat,cards:t.cards.map(c=>({...c}))})),
             teamPoints:teamPoints.slice(), playedCount:playedCards.length,
-            declaration:declaration?{...declaration}:null, gameOver,
+            declaration:declaration?{...declaration}:null, gameOver, redeal:redealCount,
             trickOrder:trickOrder.slice(), turnPos
         })`);
         return {
@@ -585,6 +593,7 @@ class ShengjiEngine {
             teamPoints: st.teamPoints, playedCount: st.playedCount,
             trickOrder: st.trickOrder, turnPos: st.turnPos,
             gameOver: st.gameOver, matchOver: this.matchOver, winner: this.winner,
+            redeal: st.redeal,
             result: this.deal.phase === 'over' ? this._result() : null
         };
     }

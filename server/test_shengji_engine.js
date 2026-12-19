@@ -142,7 +142,57 @@ function testDealingPhase() {
     g.dispose();
 }
 
-/* ---------- 4. 埋底 ---------- */
+/* ---------- 4. 首局无人亮主: 重洗重抓 ---------- */
+function testFirstDealRedeal() {
+    section('首局无人亮主重洗重抓');
+    const e = mk(21);
+    e.isHuman = () => true;                 // 四席真人 -> AI 不替亮主
+    e.startDeal();
+    check('开局仍是首局', e.snapshot().redeal === 0 && e._run('firstDeal') === true);
+    const before = e.snapshot().hands[0].map(c => c.id).join(',');
+    e._run('declaration=null; trumpSuit=null;'); e._syncDeal();
+    const r = e.confirmDeclare();
+    check('无人亮主时收官成功', r.ok === true, JSON.stringify(r));
+    check('回到发牌/抢主阶段而非直接定无主', e.deal.phase === 'declare' || e.deal.phase === 'dealing', e.deal.phase);
+    check('仍是首局', e._run('firstDeal') === true);
+    check('重洗计数 +1', e.snapshot().redeal === 1, e.snapshot().redeal);
+    check('牌序已重洗', before !== e.snapshot().hands[0].map(c => c.id).join(','));
+    check('重洗后仍 108 张', totalCards(e) === 108, totalCards(e));
+    check('重洗后每人 25 张 + 底 8', e.snapshot().hands.every(h => h.length === 25) && e.snapshot().kitty.length === 8);
+    check('重洗后未定主', e.deal.trumpSuit === null, e.deal.trumpSuit);
+    check('视图下发 redeal 计数', e.viewFor(0).redeal === 1, e.viewFor(0).redeal);
+
+    // 连续多次仍无人亮主 -> 兜底翻底定主(避免无限重发)
+    let guard = 0;
+    while ((e.deal.phase === 'declare' || e.deal.phase === 'dealing') && guard++ < 6) {
+        e._run('declaration=null; trumpSuit=null;'); e._syncDeal();
+        e.confirmDeclare();
+    }
+    check('重洗有上限, 最终定主进入埋底', e.deal.phase === 'bury', e.deal.phase);
+    check('上限后不再重洗', e.snapshot().redeal === 3, e.snapshot().redeal);
+    check('兜底走翻底定主', !!e.deal.trumpSuit, e.deal.trumpSuit);
+    check('兜底后不再是首局', e._run('firstDeal') === false);
+    e.dispose();
+
+    // 有人亮主时不应重洗
+    const g = mk(22);
+    g.isHuman = () => true;
+    g.startDeal();
+    let seat = -1, opt = null;
+    for (let s = 0; s < 4 && seat < 0; s++) {
+        const o = g.viewFor(s).declareOptions[0];
+        if (o) { seat = s; opt = o; }
+    }
+    if (seat < 0) { check('存在可亮主座位(数据前提)', false); g.dispose(); return; }
+    check('亮主成功', g.declare(seat, opt.suit, opt.strength).ok === true);
+    g.confirmDeclare();
+    check('有人亮主时不重洗', g.snapshot().redeal === 0, g.snapshot().redeal);
+    check('亮主者坐庄', g.deal.declarerSeat === seat, g.deal.declarerSeat + '/' + seat);
+    check('进入埋底', g.deal.phase === 'bury', g.deal.phase);
+    g.dispose();
+}
+
+/* ---------- 5. 埋底 ---------- */
 function testBury() {
     section('埋底');
     const e = mk(11);
@@ -231,8 +281,14 @@ function testHint() {
     g.dispose();
 
     // 埋底阶段提示 = 单机 buryPicks
+    // (四席真人时无人亮主会重洗重抓, 这里先让某个座位亮主把牌局推进到埋底)
     const b = mk(9); b.isHuman = () => true;
-    b.startDeal(); b.confirmDeclare();
+    b.startDeal();
+    for (let s = 0; s < 4; s++) {
+        const o = b.viewFor(s).declareOptions[0];
+        if (o && b.declare(s, o.suit, o.strength).ok) break;
+    }
+    b.confirmDeclare();
     if (b.deal.phase === 'bury') {
         const hb = b.hint(b.deal.declarerSeat);
         check('埋底提示给 8 张', hb.length === 8, hb.length);
@@ -310,6 +366,7 @@ testDeal();
 testDeclare();
 testDeclareWindow();
 testDealingPhase();
+testFirstDealRedeal();
 testBury();
 testPlayValidation();
 testHint();

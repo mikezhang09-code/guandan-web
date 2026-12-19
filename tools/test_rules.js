@@ -417,6 +417,29 @@ const SHENGJI_TESTS = `
     SLOG={}; endDeal(); const r=SLOG.result; SLOG=null;
     check('升级: 抠底单张按 ×2 计(30+20×2=70, 庄家升 1 级)', r && r.defPoints===70 && r.gain===1 && teamLevels[0]===3 && declarerTeam===0, JSON.stringify(r)+' teamLevels='+teamLevels);
   }
+  // 抠底倍数(中国升级竞赛规则·两副牌): 单张 2 / 对子 4 / 连对从两连对起 6 且每多一对 +2 / 甩牌 3 或按张数最多的组合
+  {
+    setTrump(2,'S');
+    check('升级: 抠底倍数 单张 ×2', kittyMultSj({type:'single',size:1})===2);
+    check('升级: 抠底倍数 对子 ×4', kittyMultSj({type:'pair',size:2})===4);
+    check('升级: 抠底倍数 两连对 ×6', kittyMultSj({type:'tractor',size:4})===6);
+    check('升级: 抠底倍数 三连对 ×8', kittyMultSj({type:'tractor',size:6})===8);
+    check('升级: 抠底倍数 四连对 ×10', kittyMultSj({type:'tractor',size:8})===10);
+    const allSingles=makeThrowCombo([C('H',9),C('H',5),C('H',7)],'H');
+    check('升级: 甩牌全是单张按 ×3', allSingles.pairs===0 && kittyMultSj(allSingles)===3, JSON.stringify(allSingles));
+    const withPair=makeThrowCombo([C('H',9),C('H',9),C('H',5)],'H');
+    check('升级: 甩牌含对子按 ×4', withPair.maxTractor===0 && kittyMultSj(withPair)===4, JSON.stringify(withPair));
+    const withTractor=makeThrowCombo([C('H',9),C('H',9),C('H',10),C('H',10),C('H',5)],'H');
+    check('升级: 甩牌含两连对按最长组合 ×6', withTractor.maxTractor===2 && kittyMultSj(withTractor)===6, JSON.stringify(withTractor));
+    const withTractor3=makeThrowCombo([C('H',9),C('H',9),C('H',10),C('H',10),C('H',11),C('H',11),C('H',5)],'H');
+    check('升级: 甩牌含三连对按最长组合 ×8', withTractor3.maxTractor===3 && kittyMultSj(withTractor3)===8, JSON.stringify(withTractor3));
+    // 端到端: 最后一墩是三连对, 底分 20 → 30 + 20×8 = 190
+    declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; gameOver=false;
+    teamPoints=[0,30]; kitty=[C('H',10),C('D',10)]; throwPenalty=[0,0];
+    lastTrickInfo={winner:1,combo:detectCombo([C('H',9),C('H',9),C('H',10),C('H',10),C('H',11),C('H',11)])};
+    SLOG={}; endDeal(); const r3=SLOG.result; SLOG=null;
+    check('升级: 抠底三连对按 ×8 计(30+20×8=190)', r3 && r3.defPoints===190, JSON.stringify(r3));
+  }
   this.__results=__results;
 `;
 
