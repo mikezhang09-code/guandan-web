@@ -23,6 +23,9 @@
   #hand-area.myturn #hand { box-shadow: 0 0 0 2px var(--accent), 0 -6px 18px -8px var(--accent); border-radius: 12px; }
   .seat .name.offline { opacity:.6; }
   .cg-center { max-width:60%; text-align:center; }
+  /* 中央文字承担「等谁出牌 / 谁赢墩」的提示, 不能用水印那种几乎看不见的淡色 */
+  #center-hint { font-size:15px; font-weight:600; color:var(--ink); opacity:.78; }
+  #center-hint.myturn { font-size:20px; color:var(--accent); opacity:1; }
   .cg-table .cg-toast { top:64%; }   /* 让开正中的「轮到你出牌」 */
   .cg-center.myturn { color: var(--accent); font-size: 20px; opacity: .9; }
 
@@ -103,6 +106,7 @@
         <button id="btnJoin" class="ghost" style="flex:0 0 auto">加入</button>
       </div>
       <div class="gd-conn" id="lobbyConn">连接中…</div>
+      <div class="gd-row"><button id="btnHome" class="ghost" type="button">‹ 返回主页（选游戏 / 单机 / 联机）</button></div>
       <div class="gd-tip">提示：单机版仍在首页，一人对三 AI 的玩法完全保留。</div>
     </div>
   </div>
@@ -227,7 +231,9 @@
         CardTableUI.showOverlay('已在其他页面打开', '这个座位正在另一个标签页或设备上使用。', function () { net.connect(); }, '在此页继续');
         break;
       case 'left':
-        resetTable(); showLobby();
+        resetTable();
+        if (goHome) { location.href = HOME; return; }
+        showLobby();
         break;
     }
   }
@@ -523,9 +529,9 @@
       body += r.notes.map(function (n) { return n.replace(/team(\d)/g, function (_, t) { return teamLabel(+t) + ' '; }).replace(/ \(gain=\d\)/, ''); }).join('<br>');
       body += '</div>';
     }
-    var label = r.matchOver ? '返回大厅' : '下一局';
+    var label = r.matchOver ? '返回主页' : '下一局';
     CardTableUI.showOverlay(title, body, function () {
-      if (r.matchOver) { net.leave(); return; }
+      if (r.matchOver) { leaveTable(); return; }
       // 断线时点了没发出去: 下次推送再弹一次, 不能让玩家卡在没有按钮的结算画面
       if (!act({ type: 'next' })) resultShown = false;
     }, label);
@@ -556,10 +562,14 @@
       CardTableUI.showOverlay('邀请链接', link, function () {}, '关闭');
     }
   };
+  var HOME = '../index.html', goHome = false;
+  /* 离开牌桌直接回主页(重新选游戏、单机或联机); 等服务端确认离座后再跳, 见 handle 的 'left' */
+  function leaveTable() { goHome = true; net.leave(); }
+  $('btnHome').onclick = function () { location.href = HOME; };
   function leaveRoom() { net.leave(); }
   /* 牌局中离开会丢掉座位, 先确认, 免得误触 */
   $('btnLeave').onclick = function () {
-    CardTableUI.showOverlay('离开牌局？', '你的座位会交给电脑接手，离开后不能再回到这个座位。', leaveRoom, '离开', '继续打');
+    CardTableUI.showOverlay('离开牌局？', '你的座位会交给电脑接手，离开后会回到主页，不能再回到这个座位。', leaveTable, '离开', '继续打');
   };
   $('btnLeaveWait').onclick = leaveRoom;
   $('btnPlay').onclick = doPlay;

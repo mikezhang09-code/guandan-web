@@ -111,11 +111,16 @@ const GUANDAN_TESTS = `
   // 竞技规则边界: 2 可进入五张单牌顺子(最小 23456)，但不进入三连对/钢板；
   // A 只作最大张(最大 10JQKA; 红桃百搭可代位)
   {
-    // 级牌不入顺子/同花顺
+    // 级牌进连张按原点数算(单出才抬高)
     const lv5=[C('C',3),C('D',4),C('S',5),C('H',6),C('C',7)];
-    check('掼蛋: 级牌不入顺子(打5 含黑桃5)', !evaluateSelection(lv5,5).some(d=>d.type==='straight'||d.type==='straightflush'), JSON.stringify(evaluateSelection(lv5,5)));
+    const lvOf=(cs,l,t)=>evaluateSelection(cs,l).find(d=>d.type===t);
+    check('掼蛋: 打5 时 34567 是顺子, 顶张 7', (lvOf(lv5,5,'straight')||{}).value===7, JSON.stringify(evaluateSelection(lv5,5)));
+    const s2=[C('C',2),C('D',3),C('S',4),C('H',5),C('C',6)];
+    check('掼蛋: 打2 时 23456 是顺子, 顶张 6(级牌不抬高顺子)', (lvOf(s2,2,'straight')||{}).value===6, JSON.stringify(evaluateSelection(s2,2)));
+    check('掼蛋: 打2 时 34567 压得过 23456', compareBeat(lvOf([C('C',3),C('D',4),C('S',5),C('H',6),C('C',7)],2,'straight'), lvOf(s2,2,'straight')));
+    check('掼蛋: 打A 时 10JQKA 合法, A2345 仍不合法', (lvOf([C('C',10),C('D',11),C('S',12),C('H',13),C('C',14)],14,'straight')||{}).value===14 && !lvOf([C('C',14),C('D',2),C('S',3),C('H',4),C('C',5)],14,'straight'));
     const sf5=[C('S',3),C('S',4),C('S',5),C('S',6),C('S',7)];
-    check('掼蛋: 级牌不入同花顺(打5 黑桃34567 不是炸弹)', !evaluateSelection(sf5,5).some(d=>d.type==='straightflush'||d.type==='straight'));
+    check('掼蛋: 打5 时黑桃 34567 是同花顺炸弹', (lvOf(sf5,5,'straightflush')||{}).value===7 && !lvOf(sf5,5,'straight'));
     const wild=[C('C',3),C('D',4),C('H',5),C('S',6),C('C',7)];
     check('掼蛋: 红桃百搭代位级牌槽仍成顺子(3467+红5)', evaluateSelection(wild,5).some(d=>d.type==='straight'&&d.value===7), JSON.stringify(evaluateSelection(wild,5)));
     // 2 可进入五张单牌顺子, A 只作最大张
@@ -124,20 +129,26 @@ const GUANDAN_TESTS = `
     check('掼蛋: 223344 不是三连对(2 不入)', !evaluateSelection([C('C',2),C('D',2),C('S',3),C('H',3),C('S',4),C('H',4)],7).some(d=>d.type==='tube'));
     check('掼蛋: 222333 不是钢板(2 不入)', !evaluateSelection([C('C',2),C('D',2),C('H',2),C('S',3),C('C',3),C('D',3)],7).some(d=>d.type==='plate'));
     check('掼蛋: AA2233 不是三连对(A 不作 1)', !evaluateSelection([C('C',14),C('D',14),C('S',2),C('H',2),C('S',3),C('H',3)],7).some(d=>d.type==='tube'));
-    // 级牌不入连对/钢板
-    check('掼蛋: 打5 含级牌对的 334455 不是三连对', !evaluateSelection([C('C',3),C('D',3),C('S',4),C('H',4),C('S',5),C('H',5)],5).some(d=>d.type==='tube'));
-    check('掼蛋: 打5 含级三条的 444555 不是钢板', !evaluateSelection([C('C',4),C('D',4),C('S',4),C('S',5),C('H',5),C('C',5)],5).some(d=>d.type==='plate'));
+    // 级牌按原点数进连对/钢板
+    check('掼蛋: 打5 时 334455 是三连对', (lvOf([C('C',3),C('D',3),C('S',4),C('H',4),C('S',5),C('C',5)],5,'tube')||{}).value===5);
+    check('掼蛋: 打2 时 223344 仍不是三连对', !lvOf([C('C',2),C('D',2),C('S',3),C('H',3),C('S',4),C('H',4)],2,'tube'));
+    check('掼蛋: 打5 时 444555 是钢板', (lvOf([C('C',4),C('D',4),C('S',4),C('S',5),C('D',5),C('C',5)],5,'plate')||{}).value===5);
     // 合法边界仍成立
     check('掼蛋: 最小顺子 34567 合法', evaluateSelection([C('C',3),C('D',4),C('S',5),C('H',6),C('C',7)],2).some(d=>d.type==='straight'&&d.value===7));
     check('掼蛋: 最大顺子 10JQKA 合法', evaluateSelection([C('C',10),C('D',11),C('S',12),C('H',13),C('C',14)],7).some(d=>d.type==='straight'&&d.value===14));
     check('掼蛋: 最大三连对 QQKKAA 合法', evaluateSelection([C('C',12),C('D',12),C('S',13),C('H',13),C('C',14),C('D',14)],7).some(d=>d.type==='tube'&&d.value===14));
     check('掼蛋: 最大钢板 KKKAAA 合法', evaluateSelection([C('C',13),C('D',13),C('S',13),C('H',14),C('C',14),C('D',14)],7).some(d=>d.type==='plate'&&d.value===14));
-    // AI 候选不再生成含级牌的连张
+    // AI 候选与提示要看得见含级牌的连张
     currentLevel=5; lastPlay=null; passed.clear(); finishedOrder=[];
     players=[0,1,2,3].map(i=>({idx:i,hand:[],finished:false,lastShown:null}));
     players[0].hand=[C('C',3),C('D',4),C('S',5),C('H',6),C('C',7),C('D',9),C('H',9)];
-    const bad=genMoves(players[0].hand,5).filter(m=>evaluateSelection(m,5).some(d=>d.type==='straight'||d.type==='tube'||d.type==='plate'||d.type==='straightflush')&&m.some(c=>!isWild(c,5)&&c.rank===5));
-    check('掼蛋: AI 候选不再含级牌连张', bad.length===0, bad.map(names).join(';'));
+    const withLv=genMoves(players[0].hand,5).filter(m=>evaluateSelection(m,5).some(d=>d.type==='straight')&&m.some(c=>!isWild(c,5)&&c.rank===5));
+    check('掼蛋: AI 候选包含级牌顺子 34567', withLv.length>0);
+    const mvLead=aiMove(0);
+    check('掼蛋: AI 手里还有别的牌时不拿级牌凑顺子', mvLead && !(mvLead.desc.type==='straight'&&mvLead.cards.some(c=>c.rank===5&&!isWild(c,5))), mvLead&&names(mvLead.cards));
+    players[0].hand=players[0].hand.slice(0,5);
+    const mvOut=aiMove(0);
+    check('掼蛋: AI 能用含级牌的顺子一手走完', mvOut && mvOut.cards.length===5 && mvOut.desc.type==='straight', mvOut&&names(mvOut.cards));
   }
   // 双下进贡: 贡牌大的给头游
   {

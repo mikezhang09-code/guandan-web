@@ -103,9 +103,10 @@ Game-specific mechanics worth knowing before touching logic:
   `autoReturn`) after each deal, based on the previous deal's finishing order; on a double-down the larger
   tribute card goes to the first finisher. `evaluateSelection` returns every reading of a selection — a
   5-card same-suit run is returned **only** as `straightflush` (a bomb), never also as `straight`.
-  Five-card runs (顺子/同花顺) span 2..A; three-pair and steel-plate runs span 3..A — jokers and
-  level cards are never adjacent
-  members (the hearts wild may still stand in for a missing rank, including the level slot).
+  Five-card runs (顺子/同花顺) span 2..A; three-pair and steel-plate runs span 3..A. Jokers never
+  join runs; level cards join at their **natural rank** (playing 2, 23456 is a straight topped by 6; they are only
+  elevated outside runs), and the hearts wild may stand in for any missing rank.
+  `aiMove` only uses level cards in runs when that empties its hand: letting it do so freely measured ~0.08 levels/deal worse.
   `aiMove` scores candidates by `unitsAfter` (`handUnits`/`shapeUnits`: the fewest plays the remaining
   hand decomposes into, memoized on rank counts); this is the main source of its strength.
 - **Shengji**: `teamLevels` tracks each team's level independently. Trump is declared **during the deal**
@@ -116,9 +117,9 @@ Game-specific mechanics worth knowing before touching logic:
   uses `tractorVal`, which differs with/without a trump suit (in NT the jokers sit right above the level
   cards). Throws (甩牌) are validated by `throwBeatable` (returns the forced component on failure) and
   ruffs of a throw must pass `coversThrowShape`. Dealer buries 8 kitty cards (`beginBury`/`confirmBury`/
-  `aiBury`). Off-level cards (level rank, non-trump suit) are mutually equal and pair/tractor across
-  suits; the trump-suited level card sits one step above them (`tval` 1004 vs 1003), and in NT all level
-  cards form one equal group. AI only uses public info: own hand, played cards, kitty if dealer, and
+  `aiBury`). Off-level cards (level rank, non-trump suit) tie as singles, but **pairs always need the
+  same suit and rank, level cards included** (`comboKey`/`sameCard`; don't reintroduce cross-suit pairing); the
+  trump-suited level card sits one step above them (`tval` 1004 vs 1003), and in NT all level cards tie. AI only uses public info: own hand, played cards, kitty if dealer, and
   `voidGroups` inferred from the table — never other players' hands.
 
 Deliberate simplifications (documented in the README): following a longer tractor doesn't require a

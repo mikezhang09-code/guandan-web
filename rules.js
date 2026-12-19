@@ -49,13 +49,12 @@ function tryNOAK(rest,wc,level){          // n 张同点 (含百搭填充)
   if(rest.some(c=>c.rank!==r)) return null;
   return {value: r===level?15:r, n:rest.length+wc};
 }
-function seqValue(rest,wc,g,nr,level){       // 连张: g=每点张数, nr=连续点数个数
+function seqValue(rest,wc,g,nr){       // 连张: g=每点张数, nr=连续点数个数
   if(rest.length+wc !== g*nr) return null;
   if(rest.some(c=>c.joker)) return null;
-  // 竞技规则: 五张单牌顺子最小 23456，三连对/钢板仍分别从 334455/333444 起；
-  // A 只能作最大张(最大 10JQKA)，级牌不入连张 —— 非百搭的级牌按自然点数参与
-  // 是非法的(红桃百搭可以代位级牌槽, 走 wc 填充)。
-  if(level && rest.some(c=>c.rank===level)) return null;
+  // 五张单牌顺子最小 23456，三连对/钢板仍分别从 334455/333444 起；A 只能作最大张(最大 10JQKA)。
+  // 级牌只在单张/对子/三张等比大小时抬高, 进连张一律按原来的点数算(打 2 时 23456 合法, 顶张是 6);
+  // 红桃级牌是百搭, 走 wc 填充, 当然也能代位它自己的点数。
   const cnt={}; rest.forEach(c=>cnt[c.rank]=(cnt[c.rank]||0)+1);
   let best=null;
   const minStart=(g===1&&nr===5)?2:3;
@@ -101,13 +100,13 @@ function tryFullHouse(sel,level){          // 三带二
 }
 function seqOnSel(sel,level,g,nr){
   const rest=sel.filter(c=>!isWild(c,level)), wc=sel.length-rest.length;
-  return seqValue(rest,wc,g,nr,level);
+  return seqValue(rest,wc,g,nr);
 }
 function tryStraightFlush(sel,level){
   const rest=sel.filter(c=>!isWild(c,level)), wc=sel.length-rest.length;
   if(rest.some(c=>c.joker)) return null;
   if(new Set(rest.map(c=>c.suit)).size>1) return null;
-  return seqValue(rest,wc,1,5,level);
+  return seqValue(rest,wc,1,5);
 }
 
 // 返回该组牌可表达的所有合法牌型
@@ -213,14 +212,14 @@ function genMoves(hand,level){
 
   // 连张: 顺子 / 三连对(木板) / 钢板。缺的点数用百搭顶上。
   // 与 seqValue 同一口径: 五张单牌窗口从 2 起，三连对/钢板从 3 起，A 只作最大张，
-  // 级牌不入连张(百搭可代位)。
+  // 级牌按原点数参与(红桃级牌是百搭, 已不在 byRank 里)。
   const run=(g,nr,suit)=>{
     const minStart=(g===1&&nr===5)?2:3;
     for(let st=minStart; st<=15-nr; st++){
       const sel=[]; let need=0;
       for(let i=0;i<nr;i++){
         const r=st+i;
-        const cs=(byRank[r]||[]).filter(c=>c.rank!==level&&(!suit||c.suit===suit));
+        const cs=(byRank[r]||[]).filter(c=>!suit||c.suit===suit);
         const take=Math.min(g,cs.length);
         for(let k=0;k<take;k++) sel.push(cs[k]);
         need+=g-take;

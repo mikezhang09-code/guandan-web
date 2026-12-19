@@ -25,6 +25,16 @@
   .seat .name.offline { opacity:.6; }
   .seat.winner .played { filter: drop-shadow(0 0 8px var(--accent)); }
   .cg-center { max-width:60%; text-align:center; }
+  /* 中央文字承担「等谁出牌 / 谁赢墩」的提示, 不能用水印那种几乎看不见的淡色 */
+  #center-hint { font-size:15px; font-weight:600; color:var(--ink); opacity:.78; top:calc(50% + 22px); }
+  #center-hint.myturn { font-size:20px; color:var(--accent); opacity:1; }
+  [data-orient="landscape"] #center-hint { top:56%; }
+  #scoreBox { position:absolute; left:50%; top:calc(50% - 74px); transform:translateX(-50%); text-align:center; display:none; z-index:2; pointer-events:none; }
+  #scoreBox.on { display:block; }
+  #scoreBox .cg-center-lbl { margin:0; font-size:11px; white-space:nowrap; }
+  #scoreBox .pts { font-family:var(--font-rank); font-weight:700; font-size:24px; line-height:1.15; color:var(--accent); }
+  #scoreBox .pts small { font-size:12px; color:var(--sub); font-weight:500; }
+  [data-orient="landscape"] #scoreBox { left:28%; top:34%; }   /* 横屏桌面矮, 让开对家的出牌 */
   .cg-table .cg-toast { top:64%; }   /* 让开正中的「轮到你出牌」 */
   #hand-area.myturn #hand { box-shadow: 0 0 0 2px var(--accent), 0 -6px 18px -8px var(--accent); border-radius: 12px; }
   .cg-center.myturn { color: var(--accent); font-size: 20px; opacity: .9; }
@@ -92,6 +102,7 @@
 
   <div class="cg-table">
     <div class="cg-center cg-center-watermark" id="center-hint">升级</div>
+    <div id="scoreBox" aria-live="polite"><div class="cg-center-lbl" id="scoreLbl"></div><div class="pts"><span id="scoreVal">0</span><small> / 80</small></div><div class="cg-center-bar"><div id="scoreBar"></div></div></div>
     <div class="seat" id="seat2"><span class="name">对家</span><div class="count"></div><div class="played"></div></div>
     <div class="seat" id="seat1"><span class="name">右家</span><div class="count"></div><div class="played"></div></div>
     <div class="seat" id="seat3"><span class="name">左家</span><div class="count"></div><div class="played"></div></div>
@@ -126,6 +137,7 @@
         <button id="btnJoin" class="ghost" style="flex:0 0 auto">加入</button>
       </div>
       <div class="gd-conn" id="lobbyConn">连接中…</div>
+      <div class="gd-row"><button id="btnHome" class="ghost" type="button">‹ 返回主页（选游戏 / 单机 / 联机）</button></div>
       <div class="gd-tip">提示：单机版仍在首页，一人对三 AI 的玩法完全保留。</div>
     </div>
   </div>
@@ -325,7 +337,11 @@
       case 'replaced':
         CardTableUI.showOverlay('已在其他页面打开', '这个座位正在另一个标签页或设备上使用。', function () { net.connect(); }, '在此页继续');
         break;
-      case 'left': resetTable(); showLobby(); break;
+      case 'left':
+        resetTable();
+        if (goHome) { location.href = HOME; return; }
+        showLobby();
+        break;
     }
   }
 
@@ -508,7 +524,20 @@
     });
   }
 
+  /* 闲家得分(与单机牌桌同一块信息): 满 80 分闲家上台。甩牌罚分结算时才计, 这里只注明 */
+  function renderScore() {
+    var on = view.phase === 'play' || view.phase === 'over';
+    $('scoreBox').classList.toggle('on', on);
+    if (!on) return;
+    var def = 1 - view.declarerTeam, v = view.teamPoints[def], pen = view.throwPenalty || [0, 0];
+    var net80 = pen[1 - def] - pen[def];
+    $('scoreLbl').textContent = '闲家得分（' + teamLabel(def) + '）' + (net80 ? ' 罚分 ' + (net80 > 0 ? '+' : '−') + Math.abs(net80) : '');
+    $('scoreVal').textContent = v;
+    $('scoreBar').style.width = Math.min(100, v / 80 * 100) + '%';
+  }
+
   function renderAll() {
+    renderScore();
     [1, 2, 3].forEach(renderSeat);
     var seat0 = $('seat0');
     var mine = shownOf(mySeat);
@@ -550,7 +579,6 @@
     if (view.declaration) ev.push(nameOf(view.declaration.seat) + ' 亮' + (view.declaration.suit === 'NT' ? '无主' : SUIT_NAME[view.declaration.suit]));
     if (view.trumpSuit) ev.push('主 ' + (view.trumpSuit === 'NT' ? '无主' : SUIT_NAME[view.trumpSuit]));
     ev.push('打 ' + levelText(view.level));
-    ev.push('闲家分 ' + (view.teamPoints ? view.teamPoints[1 - view.declarerTeam] : 0));
     if (view.phase === 'play' || view.phase === 'bury') ev.push('庄 ' + (view.declarerSeat === mySeat ? '你' : nameOf(view.declarerSeat)));
     $('eventLine').textContent = ev.join(' · ');
 
@@ -631,10 +659,10 @@
     if (!r.gameOver) body += '<br>下局庄家：' + esc(r.declarerSeat === mySeat ? '你' : nameOf(r.declarerSeat));
     body += '</div>';
     CardTableUI.showOverlay(title, body, function () {
-      if (r.gameOver) { net.leave(); return; }
+      if (r.gameOver) { leaveTable(); return; }
       // 断线时点了没发出去: 下次推送再弹一次, 不能让玩家卡在没有按钮的结算画面
       if (!act({ type: 'next' })) resultShown = false;
-    }, r.gameOver ? '返回大厅' : '下一局');
+    }, r.gameOver ? '返回主页' : '下一局');
   }
 
   /* ---------- 事件绑定 ---------- */
@@ -657,10 +685,14 @@
         function () { CardTableUI.showOverlay('邀请链接', link, function () {}, '关闭'); });
     } else CardTableUI.showOverlay('邀请链接', link, function () {}, '关闭');
   };
+  var HOME = '../index.html', goHome = false;
+  /* 离开牌桌直接回主页(重新选游戏、单机或联机); 等服务端确认离座后再跳, 见 handle 的 'left' */
+  function leaveTable() { goHome = true; net.leave(); }
+  $('btnHome').onclick = function () { location.href = HOME; };
   function leaveRoom() { net.leave(); }
   /* 牌局中离开会丢掉座位, 先确认, 免得误触 */
   $('btnLeave').onclick = function () {
-    CardTableUI.showOverlay('离开牌局？', '你的座位会交给电脑接手，离开后不能再回到这个座位。', leaveRoom, '离开', '继续打');
+    CardTableUI.showOverlay('离开牌局？', '你的座位会交给电脑接手，离开后会回到主页，不能再回到这个座位。', leaveTable, '离开', '继续打');
   };
   $('btnLeaveWait').onclick = leaveRoom;
   $('btnPlay').onclick = doPlay;

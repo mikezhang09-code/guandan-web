@@ -40,7 +40,7 @@ function shapeUnits(c,blocked){
     const minStart=(g===1&&nr===5)?2:3;
     for(let st=minStart; st<=15-nr; st++){                    // 与 seqValue 同口径: 顺子最小 23456, A 只作最大张
       let ok=true; for(let i=0;i<nr;i++){ const r=st+i; const v=r===blocked?0:c[r]; if(v<lo||v>hi){ ok=false; break; } }
-      if(!ok) continue;                                     // 不拆炸弹(张数 ≥4 的点数不参与连张); 级牌不入连张
+      if(!ok) continue;                                     // 不拆炸弹(张数 ≥4 的点数不参与连张); 手数估计里级牌不算进连张(见 aiMove: 留着单出更值)
       const d=c.slice(); for(let i=0;i<nr;i++) d[st+i]-=g;
       const u=1+shapeUnits(d,blocked); if(u<best) best=u;
     }
@@ -59,6 +59,9 @@ function aiMove(idx, P){
   const bombIds=bombCardIds(hand), cand=[];
   for(const m of genMoves(hand,lvl)){
     const d=choosePlay(evaluateSelection(m,lvl),null); if(!d) continue;
+    // 规则允许级牌按原点数进连张, 但单出时它仅次于王: 只在能一手走完时才这么用
+    // (各 10000 局对打: 放开随便用每局少升约 0.08 级, 加代价仍少 0.11, 这样与原来持平)
+    if(m.length!==hand.length && ['straight','tube','plate'].includes(d.type) && m.some(c=>c.rank===lvl&&!isWild(c,lvl))) continue;
     cand.push({cards:m,desc:d,bk:breakage(m,hand),wd:wildCount(m,lvl),
       breaksBomb:d.category!=='bomb'&&m.some(c=>bombIds.has(c.id))});
   }
