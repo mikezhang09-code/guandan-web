@@ -344,7 +344,10 @@ class GuandanEngine {
     /* ---------- 视图(脱敏): 只给每个座位看自己的手牌 ---------- */
     viewFor(seat) {
         const d = this.deal;
-        if (!d) return { phase: 'none' };
+        if (!d) return {
+            phase: 'none', seat, level: this.currentLevel,
+            teamLevels: this.teamLevels.slice(), matchOver: this.matchOver
+        };
         const self = d.players[seat];
         return {
             phase: d.phase,

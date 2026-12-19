@@ -1,0 +1,167 @@
+'use strict';
+/* 掼蛋联机服务 —— HTTP 静态托管 + WebSocket 信令。
+   启动: node server/index.js [--port 8080] [--host 0.0.0.0]
+   信令: create / join / ready / start / play / pass / return / next / leave / ping
+   安全性: 客户端只发意图; 服务端判定合法; 每条 state 按座位脱敏(只给本人手牌)。 */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { URL } = require('url');
+const { WsServer } = require('./ws.js');
+const { RoomManager } = require('./room.js');
+
+const ROOT = path.join(__dirname, '..');
+const MIME = {
+    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
+    '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon'
+};
+
+function parseArgs(argv) {
+    const o = { port: 8080, host: '0.0.0.0' };
+    for (let i = 2; i < argv.length; i++) {
+        if (argv[i] === '--port') o.port = Number(argv[++i]);
+        else if (argv[i] === '--host') o.host = argv[++i];
+    }
+    return o;
+}
+
+/* 静态文件: 只服务白名单扩展名, 拒绝路径穿越。 */
+function serveStatic(req, res) {
+    let pathname;
+    try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
+    catch { res.writeHead(400).end('bad request'); return; }
+    if (pathname === '/') pathname = '/index.html';
+    const file = path.join(ROOT, pathname);
+    if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403).end('forbidden'); return; }
+    const ext = path.extname(file).toLowerCase();
+    if (!MIME[ext]) { res.writeHead(404).end('not found'); return; }
+    fs.stat(file, (err, st) => {
+        if (err || !st.isFile()) { res.writeHead(404).end('not found'); return; }
+        res.writeHead(200, { 'Content-Type': MIME[ext], 'Cache-Control': 'no-cache' });
+        fs.createReadStream(file).pipe(res);
+    });
+}
+
+function createServer(opt = {}) {
+    const mgr = new RoomManager();
+    // 连接 -> {token, code, seat}; 房间推送通过 room.send 按座位找到连接
+    const connInfo = new WeakMap();
+
+    const httpServer = http.createServer(serveStatic);
+
+    const ws = new WsServer(httpServer, {
+        path: opt.wsPath || '/ws',
+        onOpen: conn => {
+            conn.send(JSON.stringify({ type: 'hello', message: '掼蛋联机服务就绪' }));
+        },
+        onMessage: (conn, text) => {
+            let msg;
+            try { msg = JSON.parse(text); }
+            catch { conn.send(JSON.stringify({ type: 'error', error: '消息格式错误' })); return; }
+            handle(conn, msg);
+        },
+        onClose: conn => {
+            const info = connInfo.get(conn);
+            if (info && info.token) {
+                const room = mgr.get(info.code);
+                if (room) room.onDisconnect(info.token);
+            }
+        }
+    });
+    if (opt.heartbeat !== false) ws.startHeartbeat();
+
+    function bind(conn, room, seat, token) {
+        connInfo.set(conn, { code: room.code, seat, token });
+        // 房间从此座位推送 -> 该连接。断线后 connected=false, pushSeat 自动跳过。
+        room.send = (s, payload) => {
+            for (const c of ws.connections) {
+                const ci = connInfo.get(c);
+                if (ci && ci.code === room.code && ci.seat === s && ci.token === connTokenOfSeat(room, s)) {
+                    c.send(JSON.stringify(payload));
+                }
+            }
+        };
+        // 用房间自己的 token 校验, 避免旧连接的 token 抢新连接
+        function connTokenOfSeat(r, s) { return r.seats[s] ? r.seats[s].token : null; }
+    }
+
+    function reply(conn, obj) { conn.send(JSON.stringify(obj)); }
+
+    function handle(conn, msg) {
+        const info = connInfo.get(conn);
+        const type = msg.type;
+
+        if (type === 'ping') { reply(conn, { type: 'pong', t: msg.t }); return; }
+
+        if (type === 'create') {
+            const r = mgr.create();
+            if (!r.ok) { reply(conn, { type: 'error', error: r.error }); return; }
+            const j = r.room.join(msg.name || '玩家');
+            bind(conn, r.room, j.seat, j.token);
+            reply(conn, { type: 'created', code: r.code, seat: j.seat, token: j.token, seats: r.room.occupancy() });
+            return;
+        }
+
+        if (type === 'join') {
+            const room = mgr.get(msg.code);
+            if (!room) { reply(conn, { type: 'error', error: '房间不存在' }); return; }
+            const j = room.join(msg.name || '玩家', msg.token);
+            if (!j.ok) { reply(conn, { type: 'error', error: j.error }); return; }
+            bind(conn, room, j.seat, j.token);
+            reply(conn, {
+                type: 'joined', code: room.code, seat: j.seat, token: j.token,
+                reconnected: !!j.reconnected, seats: room.occupancy(),
+                view: room.started ? room.engine.viewFor(j.seat) : null
+            });
+            return;
+        }
+
+        if (!info || !info.token) { reply(conn, { type: 'error', error: '请先加入房间' }); return; }
+        const room = mgr.get(info.code);
+        if (!room || room.seatOf(info.token) !== info.seat) {
+            reply(conn, { type: 'error', error: '会话已失效, 请重新加入' }); return;
+        }
+
+        let r;
+        switch (type) {
+            case 'ready': r = room.ready(info.token, msg.value !== false); break;
+            case 'start': r = room.start(); break;
+            case 'play': r = room.play(info.token, msg.cards); break;
+            case 'pass': r = room.pass(info.token); break;
+            case 'return': r = room.submitReturn(info.token, msg.cardId); break;
+            case 'next': r = room.nextDeal(info.token); break;
+            case 'leave': r = room.leave(info.token); break;
+            default: reply(conn, { type: 'error', error: '未知指令: ' + type }); return;
+        }
+        if (!r || !r.ok) reply(conn, { type: 'error', error: r ? r.error : '操作失败' });
+        if (type === 'leave') {
+            connInfo.delete(conn);
+            reply(conn, { type: 'left' });
+        }
+    }
+
+    return {
+        httpServer, ws, mgr,
+        listen(port = opt.port, host = opt.host) {
+            return new Promise(resolve => httpServer.listen(port, host, () => resolve({ port, host })));
+        },
+        close() {
+            ws.stopHeartbeat();
+            ws.closeAll(); // 先断 WS(upgrade 后的 socket 不受 httpServer.close 管)
+            httpServer.closeAllConnections?.(); // 兜底: 掐掉残留 keep-alive 连接
+            return new Promise(resolve => httpServer.close(() => resolve()));
+        }
+    };
+}
+
+if (require.main === module) {
+    const opt = parseArgs(process.argv);
+    const app = createServer(opt);
+    app.listen().then(a => {
+        console.log(`掼蛋联机服务: http://${a.host}:${a.port}  (WebSocket: /ws)`);
+        console.log(`静态目录: ${ROOT}`);
+    });
+}
+
+module.exports = { createServer, serveStatic, parseArgs };

@@ -1,0 +1,129 @@
+'use strict';
+/* 端到端集成测试: 真实 HTTP + WebSocket 连接, 验证信令流程与脱敏。
+   Node 22 内置 WebSocket 客户端, 无需额外依赖。用事件收集 + sleep 检查, 不用 promise wait。 */
+const http = require('http');
+const { createServer } = require('./index.js');
+
+let pass = 0, fail = 0;
+function check(name, cond, detail) {
+    if (cond) { pass++; }
+    else { fail++; console.error('✗ ' + name + (detail !== undefined ? ' — ' + detail : '')); }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+class Client {
+    constructor(url) {
+        this.ws = new WebSocket(url);
+        this.msgs = [];
+        this.ws.onmessage = e => { try { this.msgs.push(JSON.parse(e.data)); } catch { /* ignore */ } };
+    }
+    ready() { return new Promise((res, rej) => { this.ws.onopen = res; this.ws.onerror = rej; }); }
+    send(obj) { this.ws.send(JSON.stringify(obj)); }
+    last(type) { return this.msgs.slice().reverse().find(m => m.type === type); }
+    has(type) { return this.msgs.some(m => m.type === type); }
+    errors() { return this.msgs.filter(m => m.type === 'error'); }
+    close() { try { this.ws.close(); } catch { /* ignore */ } }
+}
+
+function httpGet(port, pathname) {
+    return new Promise(res => {
+        http.get(`http://127.0.0.1:${port}${pathname}`, r => {
+            let b = ''; r.on('data', d => b += d); r.on('end', () => res({ code: r.statusCode, body: b, type: r.headers['content-type'] }));
+        }).on('error', e => res({ code: 0, body: String(e) }));
+    });
+}
+
+(async () => {
+    const app = createServer({ heartbeat: false });
+    await app.listen(0, '127.0.0.1');
+    const port = app.httpServer.address().port;
+    const url = `ws://127.0.0.1:${port}/ws`;
+    console.log('测试服务:', url);
+
+    // 静态托管
+    const idx = await httpGet(port, '/index.html');
+    check('静态托管 index.html', idx.code === 200 && /掼蛋|升级|html/i.test(idx.body), 'HTTP ' + idx.code);
+    const js = await httpGet(port, '/rules.js');
+    check('静态托管 rules.js', js.code === 200 && /javascript/.test(js.type || ''), 'HTTP ' + js.code);
+    const missing = await httpGet(port, '/nope.xyz');
+    check('未知扩展名 404', missing.code === 404, 'HTTP ' + missing.code);
+    const traversal = await httpGet(port, '/%2e%2e/%2e%2e/etc/passwd');
+    check('路径穿越被拒', traversal.code === 403 || traversal.code === 404, 'HTTP ' + traversal.code);
+
+    const c1 = new Client(url), c2 = new Client(url), c3 = new Client(url);
+    await Promise.all([c1.ready(), c2.ready(), c3.ready()]);
+    await sleep(50);
+    check('三客户端连上', c1.has('hello') && c2.has('hello') && c3.has('hello'),
+        [c1, c2, c3].map(c => c.msgs.map(m => m.type).join('/')).join(' | '));
+
+    // 建房
+    c1.send({ type: 'create', name: '东' }); await sleep(80);
+    const created = c1.last('created');
+    check('建房返回房号', created && /^[A-Z0-9]{4}$/.test(created.code), created && created.code);
+    check('房主坐 0', created && created.seat === 0, created && created.seat);
+    check('返回 token', created && typeof created.token === 'string' && created.token.length > 10);
+
+    // 加入
+    c2.send({ type: 'join', code: created.code, name: '南' }); await sleep(80);
+    const j2 = c2.last('joined');
+    check('第二人坐 1', j2 && j2.seat === 1, j2 && j2.seat);
+    c3.send({ type: 'join', code: created.code, name: '西' }); await sleep(80);
+    const j3 = c3.last('joined');
+    check('第三人坐 2', j3 && j3.seat === 2, j3 && j3.seat);
+    check('加入无错误', c2.errors().length === 0 && c3.errors().length === 0);
+
+    // 准备 + 开局
+    c1.send({ type: 'ready', value: true });
+    c2.send({ type: 'ready', value: true });
+    c3.send({ type: 'ready', value: true });
+    await sleep(80);
+    const room = app.mgr.get(created.code);
+    check('三人已准备', room.seats.filter(s => s && s.ready).length === 3);
+    c1.send({ type: 'start' }); await sleep(200);
+    check('服务已开局', room.started === true);
+    check('开局无错误', c1.errors().length === 0, JSON.stringify(c1.errors()));
+
+    // 脱敏: 每人只收到自己座位的 state
+    const states1 = c1.msgs.filter(m => m.type === 'state');
+    const states2 = c2.msgs.filter(m => m.type === 'state');
+    check('c1 收到 state', states1.length > 0);
+    check('c1 只收 seat0', states1.every(m => m.view.seat === 0), states1.map(m => m.view.seat).join(','));
+    check('c2 只收 seat1', states2.every(m => m.view.seat === 1), states2.map(m => m.view.seat).join(','));
+    const v1 = states1[states1.length - 1].view, v2 = states2[states2.length - 1].view;
+    check('手牌无重叠', v1.hand.every(c => !v2.hand.some(x => x.id === c.id)));
+    check('他人视图无手牌数组', v1.players.every(p => !('hand' in p)));
+    check('c1 手牌 27 张', v1.hand.length === 27, v1.hand.length);
+
+    // 意图校验: 非自己回合出牌被拒(找一个当前不是出牌者的客户端)
+    const cur = room.engine.deal.currentPlayer;
+    const wrong = [c1, c2, c3][[0, 1, 2].find(s => s !== cur)];
+    const wrongSeat = [0, 1, 2].find(s => s !== cur);
+    const before = wrong.errors().length;
+    wrong.send({ type: 'play', cards: [wrong.last('state').view.hand[0].id] });
+    await sleep(80);
+    check('非回合出牌被拒', wrong.errors().length > before, 'seat' + wrongSeat + ' errors=' + wrong.errors().length);
+
+    // 未知指令
+    const eb = c1.errors().length;
+    c1.send({ type: 'bogus' }); await sleep(80);
+    check('未知指令报错', c1.errors().length > eb && /未知指令/.test(c1.errors().slice(-1)[0].error));
+
+    // 断线重连
+    const t3 = j3.token;
+    c3.close(); await sleep(100);
+    check('断线标离线', room.seats[2].connected === false);
+    const c3b = new Client(url); await c3b.ready();
+    c3b.send({ type: 'join', code: created.code, name: '西2', token: t3 }); await sleep(100);
+    const rej = c3b.last('joined');
+    check('重连回原座位', rej && rej.seat === 2 && rej.reconnected === true, rej && JSON.stringify({ seat: rej.seat, rc: rej.reconnected }));
+    check('重连后在线', room.seats[2].connected === true);
+    check('重连带当前视图', rej && rej.view && Array.isArray(rej.view.hand) && rej.view.hand.length > 0);
+    check('重连发seat2视图', rej && rej.view.seat === 2);
+
+    // 清理
+    [c1, c2, c3b].forEach(c => c.close());
+    await sleep(50);
+    await app.close();
+    console.log(`\nWebSocket 端到端测试: ${pass} 通过 / ${fail} 失败`);
+    process.exit(fail ? 1 : 0);
+})().catch(e => { console.error('测试异常:', e); process.exit(1); });
