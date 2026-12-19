@@ -163,6 +163,66 @@ function makeManager() {
     }
 }
 
+/* ---------- 用例 7b: 真人动作后必须自动托管(回归: 曾导致全桌静止) ---------- */
+/* 回归背景: play/pass/submitReturn 成功后只广播不托管, 轮次会停在下一个空位/AI 座位。
+   这里用"真人动作后不再手动 autoDrive"的真实路径跑完整局, 卡住即失败。 */
+{
+    const { room } = makeManager();
+    const a = room.join('真人');
+    room.ready(a.token, true);
+    room.start();
+    let turns = 0, stuck = null;
+    while (room.engine.deal.phase !== 'over' && turns++ < 500) {
+        const cur = room.engine.deal.currentPlayer;
+        if (room.isHumanOnline(cur)) {
+            const mv = ai.decide(room.engine, cur);
+            const r = mv && mv.cards && mv.cards.length
+                ? room.play(a.token, mv.cards.map(c => c.id))
+                : room.pass(a.token);
+            if (!r.ok) { stuck = '真人动作被拒: ' + r.error; break; }
+        } else if (room.engine.deal.phase === 'play') {
+            // 轮到 AI 却没人推进 —— 正是线上"大家出完就不动"的症状
+            stuck = 'AI 座位 ' + cur + ' 未被推进';
+            break;
+        } else break;
+    }
+    check(' 真人动作后自动托管(掼蛋)', !stuck && room.engine.deal.phase === 'over',
+        (stuck || 'phase=' + room.engine.deal.phase) + ' turns=' + turns);
+}
+{
+    const { ShengjiEngine, seededShuffle: seedSj } = require('./shengji-engine.js');
+    const mgr = new RoomManager({ ai });
+    const room = mgr.create({ code: 'SJ1', game: 'shengji' }).room;
+    room.engine.shuffle = seedSj(20);
+    room.engine.instantDeal = true;
+    const a = room.join('真人');
+    room.ready(a.token, true);
+    room.start();
+    const mySeat = a.seat;
+    let turns = 0, stuck = null;
+    while (room.engine.deal.phase !== 'over' && turns++ < 5000) {
+        const d = room.engine.deal;
+        if (d.phase === 'dealing') { room.engine._finishDealing(); continue; }
+        if (d.phase === 'declare') { room.engine.finishDeclare(); room.autoDrive(); continue; }
+        if (d.phase === 'bury') {
+            if (d.declarerSeat !== mySeat) { room.autoDrive(); continue; }
+            const br = room.bury(a.token, room.engine.hint(mySeat));
+            if (!br.ok) { stuck = '埋底被拒: ' + br.error; break; }
+            continue;
+        }
+        const cur = d.currentPlayer;
+        if (cur === mySeat) {
+            const ids = room.engine.hint(cur);
+            if (!ids.length) { stuck = '提示为空'; break; }
+            const pr = room.play(a.token, ids);
+            if (!pr.ok) { stuck = '真人出牌被拒: ' + pr.error; break; }
+        } else { stuck = 'AI 座位 ' + cur + ' 未被推进'; break; }
+    }
+    check(' 真人动作后自动托管(升级)', !stuck && room.engine.deal.phase === 'over',
+        (stuck || 'phase=' + room.engine.deal.phase) + ' turns=' + turns);
+    room.engine.dispose?.();
+}
+
 /* ---------- 用例 8: 房间管理 ---------- */
 {
     const mgr = new RoomManager({ ai });

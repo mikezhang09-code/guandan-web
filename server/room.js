@@ -117,7 +117,8 @@ class Room {
         const seat = this.seatOf(token);
         if (seat < 0) return { ok: false, error: '不在房间中' };
         const r = this.engine.play(seat, cardIds);
-        if (r.ok) this.afterAction();
+        // 真人动作后必须继续托管: 否则轮次停在下一个空位/AI 座位, 全桌静止。
+        if (r.ok) this.autoDrive();
         else this.pushSeat(seat);
         return r;
     }
@@ -126,7 +127,7 @@ class Room {
         const seat = this.seatOf(token);
         if (seat < 0) return { ok: false, error: '不在房间中' };
         const r = this.engine.pass(seat);
-        if (r.ok) this.afterAction();
+        if (r.ok) this.autoDrive();
         else this.pushSeat(seat);
         return r;
     }
@@ -136,7 +137,7 @@ class Room {
         const seat = this.seatOf(token);
         if (seat < 0) return { ok: false, error: '不在房间中' };
         const r = this.engine.submitReturn(seat, cardId);
-        if (r.ok) this.afterAction();
+        if (r.ok) this.autoDrive();
         else this.pushSeat(seat);
         return r;
     }
