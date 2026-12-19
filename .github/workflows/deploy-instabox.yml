@@ -113,17 +113,28 @@ jobs:
           mv /data/gd_deploy/online /data/gd_deploy/server "$APP"/ 2>/dev/null || true
           rmdir /data/gd_deploy 2>/dev/null || true
           chmod +x "$APP"/*.sh
-          if [ -f "$APP/server.pid" ] && kill -0 "$(cat "$APP/server.pid")" 2>/dev/null; then
-            kill "$(cat "$APP/server.pid")" 2>/dev/null || true
-            sleep 1
-          fi
+          # 停掉保活守护，避免它和 CI 重启竞态拉起旧进程
+          pkill -f "bash $APP/keepalive.sh" 2>/dev/null || true
+          # 按端口杀掉占用 8081 的旧进程（最精确，不依赖 pidfile 或路径写法）
+          fuser -k 8081/tcp 2>/dev/null || true
+          # 等端口真正释放，避免 EADDRINUSE
+          for i in $(seq 1 20); do
+            ss -ltn 2>/dev/null | grep -q ':8081 ' || break
+            sleep 0.5
+          done
+          : > "$APP/server.log"
           nohup node "$APP/server/index.js" --port 8081 --host 0.0.0.0 >> "$APP/server.log" 2>&1 &
           echo $! > "$APP/server.pid"
           for i in $(seq 1 20); do
             curl -s -o /dev/null -m 1 http://127.0.0.1:8081/ && { echo READY; break; }
             sleep 0.5
           done
-          curl -s -o /dev/null -m 2 http://127.0.0.1:8081/ || { echo "service not up"; tail -30 "$APP/server.log"; exit 1; }'
+          curl -s -o /dev/null -m 2 http://127.0.0.1:8081/ || { echo "service not up"; tail -30 "$APP/server.log"; exit 1; }
+          # 恢复保活守护
+          if ! pgrep -f "bash $APP/keepalive.sh" >/dev/null 2>&1; then
+            nohup bash "$APP/keepalive.sh" >> "$APP/keepalive.log" 2>&1 &
+          fi
+          echo "keepalive restored"'
           DEPLOY_CMD="$CMD" python3 -c "
           import json, os
           print(json.dumps({'cmd': os.environ['DEPLOY_CMD']}))
