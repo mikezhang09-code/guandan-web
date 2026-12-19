@@ -61,10 +61,18 @@ jobs:
           import json, os
           print(json.dumps({'publicKey': os.environ['PUBKEY'], 'ttlSeconds': 300}))
           " > /tmp/conn_body.json
-          curl -fsS --retry 5 --retry-delay 3 --max-time 120 \
-            -X POST "$API/connections" -H "X-API-Key: $IBK" \
-            -H "Idempotency-Key: guandan-deploy-activate" \
-            -H "Content-Type: application/json" --data-binary @/tmp/conn_body.json -o /dev/null
+          # wake 可能正在进行，409 operation_conflict 可重试；每次换幂等键避免冲突
+          CONN_OK=0
+          for i in $(seq 1 20); do
+            if curl -fsS --max-time 60 \
+                -X POST "$API/connections" -H "X-API-Key: $IBK" \
+                -H "Idempotency-Key: guandan-activate-$i" \
+                -H "Content-Type: application/json" --data-binary @/tmp/conn_body.json -o /dev/null; then
+              echo "SSH activated on attempt $i"; CONN_OK=1; break
+            fi
+            echo "connection attempt $i failed (machine may be waking), retrying"; sleep 5
+          done
+          [ "$CONN_OK" = "1" ] || { echo "SSH activation failed"; exit 1; }
 
           # 确认 exec 真的通了再往下走
           echo "=== confirm exec responsive ==="
