@@ -28,8 +28,9 @@ class Room {
         this.tokens = new Map();                  // token -> seat
         this.started = false;
         this.createdAt = Date.now();
-        // 升级叫主窗口定时收官后, 需要推送新状态并继续 AI 托管
+        // 升级: 逐张发牌推送 + 抢主窗口定时收官后继续 AI 托管
         if (this.game === 'shengji') {
+            this.engine.onDealStep = () => { if (this.started) this.pushAll(); };
             this.engine.onFinishDeclare = () => { if (this.started) this.autoDrive(); };
         }
     }
@@ -154,10 +155,27 @@ class Room {
     confirmDeclare(token) {
         if (this.game !== 'shengji') return { ok: false, error: '掼蛋没有叫主' };
         if (this.seatOf(token) < 0) return { ok: false, error: '不在房间中' };
+        // 内核 confirmDeclare 会触发 onFinishDeclare -> autoDrive, 这里不重复托管
         const r = this.engine.confirmDeclare();
-        if (r.ok) { this.autoDrive(); }
+        if (!r.ok) this.pushSeat(this.seatOf(token));
+        return r;
+    }
+
+    skipDeal(token) {
+        if (this.game !== 'shengji') return { ok: false, error: '掼蛋没有发牌阶段' };
+        if (this.seatOf(token) < 0) return { ok: false, error: '不在房间中' };
+        const r = this.engine.skipDeal();
+        if (r.ok) this.autoDrive();
         else this.pushSeat(this.seatOf(token));
         return r;
+    }
+
+    hint(token) {
+        if (this.game !== 'shengji') return { ok: false, error: '掼蛋没有升级提示' };
+        const seat = this.seatOf(token);
+        if (seat < 0) return { ok: false, error: '不在房间中' };
+        this.send(seat, { type: 'hint', cards: this.engine.hint(seat) });
+        return { ok: true };
     }
 
     bury(token, cardIds) {
@@ -287,6 +305,7 @@ class RoomManager {
                 // 对局结束的房间延时回收, 给客户端看结算的时间
                 setTimeout(() => {
                     if (this.rooms.get(code) === room && !room.seats.some(s => s && s.connected)) {
+                        room.engine.dispose?.();   // 停掉发牌/抢主定时器, 避免房间回收后空转
                         this.rooms.delete(code);
                     }
                 }, 10 * 60 * 1000).unref?.();
@@ -300,7 +319,9 @@ class RoomManager {
     }
 
     destroy(code) {
-        return this.rooms.delete(String(code || '').toUpperCase());
+        const key = String(code || '').toUpperCase();
+        this.rooms.get(key)?.engine.dispose?.();
+        return this.rooms.delete(key);
     }
 
     count() {

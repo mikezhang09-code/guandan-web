@@ -1,7 +1,7 @@
 'use strict';
 /* 掼蛋联机服务 —— HTTP 静态托管 + WebSocket 信令。
    启动: node server/index.js [--port 8080] [--host 0.0.0.0]
-   信令: create / join / ready / start / play / pass / return / declare / confirmDeclare / bury / next / leave / ping
+   信令: create / join / ready / start / play / pass / return / declare / confirmDeclare / skipDeal / hint / bury / next / leave / ping
    安全性: 客户端只发意图; 服务端判定合法; 每条 state 按座位脱敏(只给本人手牌)。 */
 const http = require('http');
 const fs = require('fs');
@@ -133,6 +133,8 @@ function createServer(opt = {}) {
             case 'return': r = room.submitReturn(info.token, msg.cardId); break;
             case 'declare': r = room.declare(info.token, msg.suit, msg.strength); break;
             case 'confirmDeclare': r = room.confirmDeclare(info.token); break;
+            case 'skipDeal': r = room.skipDeal(info.token); break;
+            case 'hint': r = room.hint(info.token); break;
             case 'bury': r = room.bury(info.token, msg.cards); break;
             case 'next': r = room.nextDeal(info.token); break;
             case 'leave': r = room.leave(info.token); break;

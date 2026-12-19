@@ -12,7 +12,8 @@ function check(name, cond, info) {
 }
 function section(title) { console.log('\n== ' + title + ' =='); }
 
-const mk = seed => new ShengjiEngine({shuffle: seededShuffle(seed)});
+/* 规则测试用 instantDeal 跳过 13 秒发牌等待; 发牌节奏本身由 testDealingPhase 单独验证 */
+const mk = seed => new ShengjiEngine({shuffle: seededShuffle(seed), instantDeal: true});
 const totalCards = e => {
     const s = e.snapshot();
     return s.hands.reduce((n, h) => n + h.length, 0) + s.kitty.length
@@ -83,6 +84,64 @@ function testDeclareWindow() {
     e._clearTimer();
 }
 
+/* ---------- 3b. 逐张发牌 / 边发边抢主 / 跳过发牌(复刻单机 dealStep 节奏) ---------- */
+function testDealingPhase() {
+    section('逐张发牌与抢主节奏');
+    let steps = 0;
+    const e = new ShengjiEngine({shuffle: seededShuffle(9)});   // 真实 130ms 节奏
+    e.onDealStep = () => { steps++; };
+    e.isHuman = () => true;                                      // 四席真人
+    e.startDeal();
+    check('开局进入 dealing', e.deal.phase === 'dealing', e.deal.phase);
+    check('先发第 1 张', e.deal.dealIdx === 1 && e.viewFor(0).hand.length === 1,
+        e.deal.dealIdx + '/' + e.viewFor(0).hand.length);
+    check('首张即推送状态', steps === 1, steps);
+    check('视图带发牌进度', e.viewFor(0).dealTotal === 100 && e.viewFor(0).dealIdx === 1);
+    check('发牌阶段下发亮主选项', Array.isArray(e.viewFor(0).declareOptions));
+    check('发牌阶段底牌未生成', e.viewFor(0).kittyCount === 0, e.viewFor(0).kittyCount);
+
+    e._clearDealTimer();                                         // 手动推进, 不等 13 秒
+    const idxs = [];
+    for (let i = 0; i < 20; i++) { e._dealTick(); idxs.push(e.deal.dealIdx); }
+    check('发牌逐张递增', idxs.every((n, i) => i === 0 || n === idxs[i - 1] + 1), idxs.join(','));
+    check('每张牌都推送', steps === 21, steps);
+    check('手牌随发牌增长', e.viewFor(0).hand.length === Math.floor((e.deal.dealIdx + 3) / 4),
+        e.deal.dealIdx + '/' + e.viewFor(0).hand.length);
+    check('真人座位不被 AI 替亮主', e.deal.declaration === null, JSON.stringify(e.deal.declaration));
+
+    const r = e.skipDeal();
+    check('skipDeal 成功', r.ok === true, JSON.stringify(r));
+    check('跳过发牌后进入抢主窗口', e.deal.phase === 'declare', e.deal.phase);
+    check('跳过发牌后每人 25 张', e.snapshot().hands.every(h => h.length === 25));
+    check('底牌 8 张', e.snapshot().kitty.length === 8);
+    check('抢主窗口约 8 秒', e.viewFor(0).declareLeft >= 7 && e.viewFor(0).declareLeft <= 8,
+        e.viewFor(0).declareLeft);
+    check('抢主阶段下发亮主选项', Array.isArray(e.viewFor(0).declareOptions));
+    check('发牌中重复 skipDeal 被拒', e.skipDeal().ok === false);
+
+    let declared = false;
+    for (let s = 0; s < 4 && !declared; s++) {
+        const o = e.viewFor(s).declareOptions[0];
+        if (o) declared = e.declare(s, o.suit, o.strength).ok;
+    }
+    check('抢主窗口内真人可叫主', declared);
+    const c = e.confirmDeclare();
+    check('提前收官成功', c.ok === true, JSON.stringify(c));
+    check('收官后离开抢主窗口', e.deal.phase !== 'declare' && e.deal.phase !== 'dealing', e.deal.phase);
+    e.dispose();
+    check('dispose 清掉定时器', !e._timer && !e._dealTimer);
+
+    // AI 抢主只能发生在非真人座位, 且发满 100 张后自动开抢主窗口
+    const g = new ShengjiEngine({shuffle: seededShuffle(13)});
+    g.isHuman = s => s === 0;
+    g.startDeal(); g._clearDealTimer();
+    for (let i = 0; i < 101 && g.deal.phase === 'dealing'; i++) g._dealTick();
+    check('发满 100 张自动进入抢主窗口', g.deal.phase === 'declare', g.deal.phase);
+    check('AI 抢主不占真人座位', !g.deal.declaration || g.deal.declaration.seat !== 0,
+        JSON.stringify(g.deal.declaration));
+    g.dispose();
+}
+
 /* ---------- 4. 埋底 ---------- */
 function testBury() {
     section('埋底');
@@ -126,6 +185,60 @@ function testPlayValidation() {
     check('出牌后手牌 -1', e.snapshot().hands[seat].length === s.hands[seat].length - 1);
     check('出牌后 currentPlayer 推进', e.deal.currentPlayer !== seat || e.deal.phase === 'over');
     e._clearTimer();
+}
+
+/* ---------- 5b. 提示同源与跟牌合法性(主牌对子场景) ---------- */
+function testHint() {
+    section('提示与跟牌合法性');
+    const setup = (e, hand1) => {
+        e._run(`(()=>{
+            trumpSuit='S'; level=2; buildSeq(); phase='play';
+            const T=(suit,rank,id)=>({suit,rank,id,joker:null});
+            players[0].hand=[T('S',10,9001),T('S',10,9002),T('H',3,9003)];
+            players[1].hand=${JSON.stringify(hand1)};
+            players[2].hand=[T('H',6,9030),T('C',7,9031)];
+            players[3].hand=[T('H',8,9040),T('C',9,9041)];
+            trick=[]; trickOrder=[0,1,2,3]; turnPos=0; leadSeat=0;
+        })()`);
+        e._syncDeal();
+    };
+    const T = (suit, rank, id) => ({suit, rank, id, joker: null});
+
+    // 领出主牌对子, 跟家主牌无对子 -> 提示必须给出可合法跟出的散张
+    const e = mk(9); e.isHuman = () => true;
+    e.startDeal(); e.confirmDeclare();
+    setup(e, [T('S',7,9011),T('S',8,9012),T('S',9,9013),T('H',4,9020),T('C',5,9021)]);
+    check('领出主牌对子成功', e.play(0, [9001, 9002]).ok === true);
+    e._syncDeal();
+    check('轮到 1 号', e.deal.currentPlayer === 1);
+    check('1 号主牌无对子', e._run('hasPair(players[1].hand,"T")') === false);
+    const h = e.hint(1);
+    check('提示给出 2 张', h.length === 2, JSON.stringify(h));
+    check('提示牌在手里', h.every(id => e._run('players[1].hand.some(c=>c.id===' + id + ')')));
+    check('按提示跟牌合法(无对子可跟散张)', e.play(1, h).ok === true, JSON.stringify(h));
+    e.dispose();
+
+    // 有"隐形对子"(副级牌跨花色按 comboKey 配对)时, 提示必须给对子, 不能给大小王散张
+    const g = mk(9); g.isHuman = () => true;
+    g.startDeal(); g.confirmDeclare();
+    setup(g, [T('H',2,9011),T('C',2,9012),T('S',7,9013),T('H',4,9020)]);
+    g.play(0, [9001, 9002]); g._syncDeal();
+    check('副级牌跨花色算对子', g._run('hasPair(players[1].hand,"T")') === true);
+    const h2 = g.hint(1);
+    check('提示给的是对子', g._run('hasPair(players[1].hand.filter(c=>'
+        + JSON.stringify(h2) + '.includes(c.id)),"T")') === true, JSON.stringify(h2));
+    check('按提示跟对子合法', g.play(1, h2).ok === true, JSON.stringify(h2));
+    g.dispose();
+
+    // 埋底阶段提示 = 单机 buryPicks
+    const b = mk(9); b.isHuman = () => true;
+    b.startDeal(); b.confirmDeclare();
+    if (b.deal.phase === 'bury') {
+        const hb = b.hint(b.deal.declarerSeat);
+        check('埋底提示给 8 张', hb.length === 8, hb.length);
+        check('埋底提示牌合法', b.bury(b.deal.declarerSeat, hb).ok === true);
+    } else check('埋底阶段(数据前提)', false, b.deal.phase);
+    b.dispose();
 }
 
 /* ---------- 6. 脱敏视图 ---------- */
@@ -196,8 +309,10 @@ function testMultiDeals() {
 testDeal();
 testDeclare();
 testDeclareWindow();
+testDealingPhase();
 testBury();
 testPlayValidation();
+testHint();
 testViewPrivacy();
 testFullDeal(12);
 testMultiDeals();

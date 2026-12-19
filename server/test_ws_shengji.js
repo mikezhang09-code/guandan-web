@@ -52,13 +52,30 @@ class Client {
     cs.forEach(c => c.send({ type: 'ready', value: true }));
     await sleep(120);
     cs[0].send({ type: 'start' });
+    await sleep(500);
+    const dealingStates = cs[0].states().filter(s => s.view.phase === 'dealing');
+    check('开局后收到 state', cs[0].states().length > 0);
+    check('进入逐张发牌阶段', dealingStates.length >= 2, 'frames=' + dealingStates.length);
+    check('发牌逐张递增', dealingStates.length >= 2
+        && dealingStates[dealingStates.length - 1].view.dealIdx > dealingStates[0].view.dealIdx,
+        dealingStates.map(s => s.view.dealIdx).join(','));
+    check('手牌随发牌增长', dealingStates.length >= 2
+        && dealingStates[dealingStates.length - 1].view.hand.length >= dealingStates[0].view.hand.length);
+    check('视图带发牌进度', dealingStates[0].view.dealTotal === 100 && dealingStates[0].view.dealIdx >= 1);
+    check('四真人时 AI 不替人亮主', !dealingStates.slice(-1)[0].view.declaration);
+    check('发牌阶段底牌未生成', dealingStates.slice(-1)[0].view.kittyCount === 0);
+    check('发牌阶段下发亮主选项', Array.isArray(dealingStates.slice(-1)[0].view.declareOptions));
+
+    // 3b. 跳过发牌 → 抢主窗口
+    cs[0].send({ type: 'skipDeal' });
     await sleep(250);
     const st0 = cs[0].states().slice(-1)[0];
-    check('开局后收到 state', !!st0);
-    check('进入叫主阶段', st0 && st0.view.phase === 'declare', st0 && st0.view.phase);
+    check('跳过发牌后进入抢主窗口', st0 && st0.view.phase === 'declare', st0 && st0.view.phase);
     check('每人 25 张', st0 && st0.view.hand.length === 25, st0 && st0.view.hand.length);
     check('别家只有张数', st0 && st0.view.players.every(p => !('hand' in p)));
     check('底牌内容不下发', st0 && st0.view.kitty === null);
+    check('抢主倒计时可见', st0 && st0.view.declareLeft >= 7 && st0.view.declareLeft <= 8,
+        st0 && st0.view.declareLeft);
     check('带 declareOptions', st0 && Array.isArray(st0.view.declareOptions));
 
     // 4. 非法叫主被拒
@@ -118,6 +135,22 @@ class Client {
         check('出牌无新增错误', c.errors().length === errBefore, JSON.stringify(c.errors().slice(errBefore)));
     } else {
         check('拿到出牌阶段视图', false);
+    }
+
+    // 8b. 提示走服务端同源 AI: 按提示出牌必须合法
+    const latest = cs.map(c => c.states().slice(-1)[0]).find(s => s && s.view.phase === 'play');
+    if (latest) {
+        const hc = cs[latest.view.currentPlayer];
+        hc.send({ type: 'hint' });
+        await sleep(200);
+        const hm = hc.msgs.slice().reverse().find(m => m.type === 'hint');
+        check('提示信令返回牌', hm && Array.isArray(hm.cards) && hm.cards.length > 0, JSON.stringify(hm));
+        if (hm && hm.cards.length) {
+            const eb = hc.errors().length;
+            hc.send({ type: 'play', cards: hm.cards });
+            await sleep(200);
+            check('按提示出牌无错误', hc.errors().length === eb, JSON.stringify(hc.errors().slice(eb)));
+        }
     }
 
     // 9. 掼蛋专有指令在升级房被拒

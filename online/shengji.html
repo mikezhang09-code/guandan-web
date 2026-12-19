@@ -29,6 +29,8 @@
   .card.pt::after { content: "分"; position:absolute; right:2px; bottom:1px; font-size:9px; color:var(--card-red); }
   #declareBar { display:none; gap:6px; justify-content:center; flex-wrap:wrap; margin:0 0 8px; }
   #declareBar.on { display:flex; }
+  .cg-palette-hint { width:100%; text-align:center; color:var(--sub); font-size:11px; margin-bottom:2px; }
+  .cg-palette-hint.active { color:var(--accent); font-weight:700; }
   .suitTile { min-width:52px; padding:6px 8px; border-radius:9px; border:1px solid var(--panel-edge);
     background:var(--chip-bg); color:var(--ink); font-family:var(--font-body); font-size:11px; font-weight:700;
     cursor:pointer; text-align:center; line-height:1.4; }
@@ -96,7 +98,8 @@
     <div id="hand"></div>
     <div id="controls">
       <button id="btnPlay">出牌</button>
-      <button id="btnConfirm" class="ghost">看好了</button>
+      <button id="btnSkip" class="ghost">跳过发牌</button>
+      <button id="btnConfirm" class="ghost">看好了，开始出牌</button>
       <button id="btnHint" class="ghost">提示</button>
       <button id="btnSort" class="ghost">理牌</button>
       <button id="btnHelp" class="ghost">规则</button>
@@ -171,6 +174,12 @@
   var screen = 'lobby';
   var resultShown = false;
   var sortMode = 'trump';
+  var declareDeadline = 0, declareTicker = null, lastDeclSig = '', hadDeclaration = false, lastPhase = '';
+  var lastViewPhase = '';
+  /* 阶段切换时清掉选牌, 免得发牌/抢主时点的牌被带进出牌阶段 */
+  function adoptView(v) {
+    if (v && v.phase !== lastViewPhase) { selected.clear(); lastViewPhase = v.phase; }
+  }
 
   var $ = function (id) { return document.getElementById(id); };
   function rankText(c) {
@@ -243,6 +252,30 @@
     backoff = Math.min(backoff * 2, 8000);
   }
 
+  /* ---------- 抢主窗口倒计时(服务端只在状态推送时给快照, 本地走动) ---------- */
+  function declareLeftNow() {
+    return declareDeadline ? Math.max(0, Math.ceil((declareDeadline - Date.now()) / 1000)) : 0;
+  }
+  function stopDeclareTicker() {
+    if (declareTicker) { clearInterval(declareTicker); declareTicker = null; }
+  }
+  function paintClock() {
+    var left = declareLeftNow();
+    $('center-hint').textContent = '抢主 ' + left + 's';
+    var hint = $('declareBar').querySelector('.cg-palette-hint');
+    if (hint) hint.textContent = '抢主窗口 ' + left + 's · 看清手牌可亮主/反主，或点「看好了」';
+  }
+  /* 只在「进入」declare 时设基准; 窗口内其他 state 推送不重置, 与服务端 8 秒窗口对齐 */
+  function syncDeclareClock(v) {
+    if (v && v.phase === 'declare') {
+      if (lastPhase !== 'declare') declareDeadline = Date.now() + (v.declareLeft || 0) * 1000;
+      if (!declareTicker) declareTicker = setInterval(paintClock, 250);
+    } else {
+      declareDeadline = 0; stopDeclareTicker();
+    }
+    lastPhase = v ? v.phase : '';
+  }
+
   /* ---------- 消息处理 ---------- */
   function handle(m) {
     switch (m.type) {
@@ -258,17 +291,25 @@
         rememberName(session.name);
         mySeat = m.seat; seats = m.seats || seats;
         if (m.reconnected) CardTableUI.toast('已重新连接牌桌', 'info');
-        if (m.view && m.view.phase && m.view.phase !== 'none') { view = m.view; showTable(); renderAll(); }
-        else showWaiting();
+        if (m.view && m.view.phase && m.view.phase !== 'none') { view = m.view; adoptView(view); syncDeclareClock(view); showTable(); renderAll(); }
+        else { syncDeclareClock(null); showWaiting(); }
         break;
       case 'state':
         seats = m.seats || seats;
         view = m.view;
-        if (!view || view.phase === 'none') { showWaiting(); return; }
+        if (!view || view.phase === 'none') { syncDeclareClock(null); showWaiting(); return; }
+        adoptView(view);
+        syncDeclareClock(view);
         showTable(); renderAll();
         break;
+      case 'hint':
+        if (Array.isArray(m.cards) && m.cards.length) {
+          selected = new Set(m.cards);
+          renderHand(); updateControls();
+        }
+        break;
       case 'error': CardTableUI.toast(m.error || '操作失败', 'warn'); break;
-      case 'left': clearSession(); view = null; selected.clear(); showLobby(); break;
+      case 'left': clearSession(); view = null; selected.clear(); lastViewPhase = ''; syncDeclareClock(null); showLobby(); break;
     }
   }
 
@@ -374,17 +415,21 @@
     });
   }
 
-  /* 叫主调色板: 按服务端下发的 declareOptions 点亮(权威口径, 前端不自己算强度) */
+  /* 亮主/反主调色板: 发牌途中与抢主窗口都常驻(与单机版 renderSuitPalette 一致),
+     按服务端下发的 declareOptions 点亮(权威口径, 前端不自己算强度) */
   function renderDeclareBar() {
     var bar = $('declareBar');
-    if (view.phase !== 'declare') { bar.classList.remove('on'); bar.innerHTML = ''; return; }
+    var dealing = view.phase === 'dealing', declaring = view.phase === 'declare';
+    if (!dealing && !declaring) { bar.classList.remove('on'); bar.innerHTML = ''; return; }
     bar.classList.add('on');
     bar.innerHTML = '';
     var by = {};
     (view.declareOptions || []).forEach(function (o) { by[o.suit] = o; });
     var hint = document.createElement('div');
-    hint.style.cssText = 'width:100%;text-align:center;color:var(--sub);font-size:11px;margin-bottom:2px';
-    hint.textContent = '抢主窗口 ' + (view.declareLeft || 0) + 's · 摸到级牌/王对可亮主，强度更高可反主';
+    hint.className = 'cg-palette-hint' + (Object.keys(by).length ? ' active' : '');
+    hint.textContent = dealing
+      ? '发牌中 ' + (view.dealIdx || 0) + '/' + (view.dealTotal || 100) + ' · 摸到级牌 / 王对即可亮主或反主'
+      : '抢主窗口 ' + declareLeftNow() + 's · 看清手牌可亮主/反主，或点「看好了」';
     bar.appendChild(hint);
     SUITS.forEach(function (s) {
       var o = by[s], b = document.createElement('button');
@@ -421,13 +466,24 @@
     center.classList.toggle('myturn', myTurn || myBury);
     if (myBury) center.textContent = '请埋底（选 8 张）';
     else if (myTurn) center.textContent = '轮到你出牌';
-    else if (view.phase === 'declare') center.textContent = '抢主 ' + (view.declareLeft || 0) + 's';
+    else if (view.phase === 'dealing') center.textContent = '发牌中 ' + (view.dealIdx || 0) + '/' + (view.dealTotal || 100);
+    else if (view.phase === 'declare') center.textContent = '抢主 ' + declareLeftNow() + 's';
     else if (view.phase === 'bury') center.textContent = '庄家埋底中';
     else if (view.phase === 'over') center.textContent = '本局结束';
     else center.textContent = (view.trumpSuit === 'NT' ? '无主' : SUIT_NAME[view.trumpSuit] || '—') + ' · 打 ' + levelText(view.level);
     $('hand-area').classList.toggle('myturn', myTurn || myBury);
 
+    /* 亮主/反主播报: 单机版有 log + 语音, 联机版用 toast 交代谁抢了主 */
+    var sig = view.declaration ? (view.declaration.seat + '|' + view.declaration.suit + '|' + view.declaration.strength) : '';
+    if (sig && sig !== lastDeclSig) {
+      CardTableUI.toast(nameOf(view.declaration.seat) + (hadDeclaration ? ' 反主 ' : ' 亮主 ')
+        + (view.declaration.suit === 'NT' ? '无主' : SUIT_NAME[view.declaration.suit]), 'info', 2400);
+    }
+    lastDeclSig = sig; hadDeclaration = !!view.declaration;
+
     var ev = [];
+    if (view.phase === 'dealing') ev.push('发牌中 ' + (view.dealIdx || 0) + '/' + (view.dealTotal || 100));
+    if (view.phase === 'declare') ev.push('抢主窗口 ' + declareLeftNow() + 's');
     if (view.declaration) ev.push(nameOf(view.declaration.seat) + ' 亮' + (view.declaration.suit === 'NT' ? '无主' : SUIT_NAME[view.declaration.suit]));
     if (view.trumpSuit) ev.push('主 ' + (view.trumpSuit === 'NT' ? '无主' : SUIT_NAME[view.trumpSuit]));
     ev.push('打 ' + levelText(view.level));
@@ -450,6 +506,7 @@
     var myBury = view.phase === 'bury' && view.currentPlayer === mySeat;
     $('btnPlay').textContent = myBury ? '埋底 ' + selected.size + '/8' : '出牌';
     $('btnPlay').disabled = myBury ? selected.size !== 8 : (!myTurn || selected.size === 0);
+    $('btnSkip').style.display = view.phase === 'dealing' ? '' : 'none';
     $('btnConfirm').style.display = view.phase === 'declare' ? '' : 'none';
     $('btnConfirm').disabled = view.phase !== 'declare';
     $('btnHint').disabled = !(myTurn || myBury);
@@ -475,35 +532,8 @@
     selected.clear();
   }
 
-  /* 简易提示: 领出挑一张最小的非分非主牌; 跟牌按本门挑够张数。
-     合法性由服务端判定, 这里只是帮玩家快速选牌。 */
-  function doHint() {
-    var hand = view.hand.slice();
-    if (view.phase === 'bury') {
-      hand.sort(function (a, b) { return (isTrump(a) ? 1 : 0) - (isTrump(b) ? 1 : 0) || (isPoint(a) ? 1 : 0) - (isPoint(b) ? 1 : 0); });
-      selected = new Set(hand.slice(0, 8).map(function (c) { return c.id; }));
-      renderHand(); updateControls(); return;
-    }
-    var lead = (view.trick && view.trick.length) ? view.trick[0].combo : null;
-    var pick;
-    if (!lead) {
-      var pool = hand.filter(function (c) { return !isTrump(c) && !isPoint(c); });
-      if (!pool.length) pool = hand.slice();
-      pool.sort(function (a, b) { return (a.rank || 0) - (b.rank || 0); });
-      pick = pool.slice(0, 1);
-    } else {
-      var g = lead.group;
-      var inG = hand.filter(function (c) {
-        return g === 'T' ? isTrump(c) : (!isTrump(c) && c.suit === g);
-      });
-      if (!inG.length) inG = hand.slice();
-      inG.sort(function (a, b) { return (isPoint(a) ? 1 : 0) - (isPoint(b) ? 1 : 0) || (a.rank || 0) - (b.rank || 0); });
-      pick = inG.slice(0, Math.min(lead.size || 1, hand.length));
-    }
-    if (pick && pick.length) selected = new Set(pick.map(function (c) { return c.id; }));
-    else CardTableUI.toast('没有可提示的牌', 'info');
-    renderHand(); updateControls();
-  }
+  /* 提示走服务端: 用与单机 onHint 同源的 aiLead / aiFollow / buryPicks, 选出来的牌一定合法 */
+  function doHint() { send({ type: 'hint' }); }
 
   function doSort() {
     var w = function (c) { return isTrump(c) ? 0 : (c.joker ? 0 : {S:1,H:2,C:3,D:4}[c.suit]); };
@@ -557,6 +587,7 @@
   $('btnLeave').onclick = leaveRoom;
   $('btnLeaveWait').onclick = leaveRoom;
   $('btnPlay').onclick = doPlay;
+  $('btnSkip').onclick = function () { send({ type: 'skipDeal' }); };
   $('btnConfirm').onclick = function () { send({ type: 'confirmDeclare' }); };
   $('btnHint').onclick = doHint;
   $('btnSort').onclick = doSort;

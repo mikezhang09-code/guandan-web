@@ -15,7 +15,10 @@ const vm = require('vm');
 const crypto = require('crypto');
 
 const DEFAULT_HTML = path.join(__dirname, '..', 'shengji.html');
+/* 与 shengji.html 的 DEAL_MS / DECLARE_WINDOW_MS 保持一致 —— 联机版复刻单机发牌节奏 */
+const DEAL_MS = 130;
 const DECLARE_WINDOW_MS = 8000;
+const DEAL_TOTAL = 100;
 
 function cryptoShuffle(deck) {
     const a = deck.slice();
@@ -80,13 +83,17 @@ function fakeAudioContext() {
 }
 
 class ShengjiEngine {
-    /* opt: { shuffle(fn), htmlPath } —— shuffle 仅供测试注入可复现牌序, 生产用 crypto。 */
+    /* opt: { shuffle(fn), htmlPath, instantDeal } —— shuffle / instantDeal 仅供测试注入可复现牌序、
+       跳过 13 秒发牌等待; 生产用 crypto 洗牌 + 逐张 130ms 发牌。 */
     constructor(opt = {}) {
         this.htmlPath = opt.htmlPath || DEFAULT_HTML;
         this.shuffle = opt.shuffle || cryptoShuffle;
+        this.instantDeal = !!opt.instantDeal;
         this.isHuman = () => false;      // 由房间层设置: seat => 是否在线真人
-        this.onFinishDeclare = null;     // 窗口结束回调(房间层用来推送状态)
-        this._timer = null;
+        this.onFinishDeclare = null;     // 抢主窗口结束回调(房间层推送状态并继续托管)
+        this.onDealStep = null;          // 每发一张牌的回调(房间层按座位推送脱敏视图)
+        this._timer = null;              // 抢主窗口定时器
+        this._dealTimer = null;          // 逐张发牌定时器
         this.resetMatch();
     }
 
@@ -138,6 +145,9 @@ class ShengjiEngine {
             updateDeclareControls=()=>{}; updateBuryLabel=()=>{}; setControls=()=>{};
             /* 埋底阶段不碰 UI: 人类庄家等 bury 意图, AI 庄家由 autoDrive 驱动 */
             beginBury=()=>{};
+            /* 单机版 dealStep 里的 aiMaybeDeclare 只跑 1..3 座, 会替真人亮主。
+               联机版由服务端在每次发牌后按 isHuman 过滤, 用同源 AI 逻辑驱动非真人座位。 */
+            aiMaybeDeclare=()=>{};
             showQuickStart=()=>false; toast=()=>{}; log=()=>{}; flash=()=>{};
             saveActiveSj=()=>{}; saveMatchSj=()=>{}; clearActiveSj=()=>{}; clearMatchSj=()=>{};
             recordStatsS=()=>{};
@@ -163,6 +173,7 @@ class ShengjiEngine {
     /* ---------- 一场级别 ---------- */
     resetMatch() {
         this._clearTimer();
+        this._clearDealTimer();
         this._buildVM();
         this._run(`uid=0; teamLevels=[2,2]; declarerTeam=0; declarerSeat=0; level=2;
                    firstDeal=true; gameOver=false; selected=new Set();
@@ -174,14 +185,70 @@ class ShengjiEngine {
     }
 
     _clearTimer() { if (this._timer) { clearTimeout(this._timer); this._timer = null; } }
+    _clearDealTimer() { if (this._dealTimer) { clearInterval(this._dealTimer); this._dealTimer = null; } }
+    dispose() { this._clearTimer(); this._clearDealTimer(); this.onDealStep = null; this.onFinishDeclare = null; }
 
-    /* ---------- 一局: 发牌 + 开叫主窗口 ---------- */
+    /* ---------- 一局: 逐张发牌(与单机 DEAL_MS 同节奏) → 抢主窗口 → 埋底/出牌 ---------- */
     startDeal() {
         if (this.matchOver) throw new Error('本场已结束, 请先 resetMatch()');
         this._clearTimer();
-        this._run(`startDeal();`);
-        // 单机的 dealStep 靠 setTimeout 自驱; 这里桩掉了, 服务端显式跑完 100 张
-        for (let i = 0; i < 101; i++) this._run('if(phase==="deal") dealStep();');
+        this._clearDealTimer();
+        this._run('startDeal();');        // 内部 showQuickStart 被桩掉, 会先发第 1 张
+        this.declareDeadline = 0;
+        this._aiDeclarePass();            // 首张后按座位驱动 AI 亮主(只跑非真人座位)
+        this._syncDeal();
+        if (this.onDealStep) this.onDealStep();
+        if (this.instantDeal) this._finishDealing();       // 测试: 不等 13 秒
+        else this._startDealTimer();
+        return this.snapshot();
+    }
+
+    _startDealTimer() {
+        this._clearDealTimer();
+        this._dealTimer = setInterval(() => this._dealTick(), DEAL_MS);
+    }
+
+    /* 发一张牌 + 同源 AI 亮主判定; 满 100 张时补跑单机 dealStep 的 else 分支(生成底牌) */
+    _dealOnce() {
+        this._run('if(phase==="deal") dealStep();');
+        // 单机版 dealStep 在 dealIdx<100 时 setTimeout 自驱, 到 100 时下一次调用走 else 分支
+        // (kitty=末 8 张 + 开抢主窗口); 这里定时器被桩掉, 显式补这一次。
+        if (this._run('phase==="deal" && dealIdx===100')) this._run('if(phase==="deal") dealStep();');
+        this._aiDeclarePass();
+        this._syncDeal();
+    }
+
+    /* 发一张牌 → 推送脱敏视图; 满 100 张则开抢主窗口 */
+    _dealTick() {
+        if (this.deal.phase !== 'dealing') { this._clearDealTimer(); return; }
+        this._dealOnce();
+        if (this.onDealStep) this.onDealStep();
+        if (this.deal.phase !== 'dealing') {
+            this._clearDealTimer();
+            this._beginDeclareWindow();
+        }
+    }
+
+    /* "跳过发牌": 一次性补齐剩余牌, 然后照常进入 8 秒抢主窗口(单机 skipDeal 的等价物) */
+    skipDeal() {
+        if (this.deal.phase !== 'dealing') return {ok: false, error: '当前不是发牌阶段'};
+        this._finishDealing();
+        return {ok: true};
+    }
+
+    _finishDealing() {
+        if (this.deal.phase !== 'dealing') return;
+        this._clearDealTimer();
+        for (let i = 0; i <= DEAL_TOTAL; i++) {
+            if (this.deal.phase !== 'dealing') break;
+            this._dealOnce();
+        }
+        if (this.deal.phase === 'declare') this._beginDeclareWindow();
+        if (this.onDealStep) this.onDealStep();
+    }
+
+    _beginDeclareWindow() {
+        this._clearTimer();
         this.declareDeadline = Date.now() + DECLARE_WINDOW_MS;
         this._run(`declareDeadline=Date.now()+${DECLARE_WINDOW_MS};`);
         this._syncDeal();
@@ -193,13 +260,12 @@ class ShengjiEngine {
                 if (this.onFinishDeclare) this.onFinishDeclare();
             }
         }, DECLARE_WINDOW_MS);
-        return this.snapshot();
     }
 
     /* 从 VM 同步轻量镜像, 供房间层读 phase / currentPlayer */
     _syncDeal() {
         const st = this._run(`({
-            phase, declarerSeat, declarerTeam, trumpSuit, level, teamLevels:teamLevels.slice(),
+            phase, dealIdx, declarerSeat, declarerTeam, trumpSuit, level, teamLevels:teamLevels.slice(),
             declaration: declaration?{...declaration}:null,
             kitty:kitty.length, hands:players.map(p=>p.hand.length),
             trickOrder:trickOrder.slice(), turnPos,
@@ -207,7 +273,8 @@ class ShengjiEngine {
             gameOver, matchLevel: gameOver
         })`);
         let phase = 'declare', currentPlayer = -1;
-        if (st.phase === 'bury') { phase = 'bury'; currentPlayer = st.declarerSeat; }
+        if (st.phase === 'deal' && st.dealIdx < DEAL_TOTAL) phase = 'dealing';
+        else if (st.phase === 'bury') { phase = 'bury'; currentPlayer = st.declarerSeat; }
         else if (st.phase === 'play') {
             phase = 'play';
             currentPlayer = st.trickOrder.length ? st.trickOrder[Math.min(st.turnPos, 3)] : st.declarerSeat;
@@ -219,6 +286,7 @@ class ShengjiEngine {
             declarerSeat: st.declarerSeat, declarerTeam: st.declarerTeam,
             trumpSuit: st.trumpSuit, level: st.level, teamLevels: st.teamLevels,
             declaration: st.declaration, kittyCount: st.kitty, handCounts: st.hands,
+            dealIdx: st.dealIdx,
             turnPos: st.turnPos, trickOrder: st.trickOrder,
             result: phase === 'over' ? this._result() : null
         };
@@ -246,7 +314,9 @@ class ShengjiEngine {
 
     /* ---------- 叫主意图 ---------- */
     declare(seat, suit, strength) {
-        if (this.deal.phase !== 'declare') return {ok: false, error: '当前不是叫主阶段'};
+        // 单机版发牌途中摸到级牌即可亮主/反主, 发完后还有 8 秒窗口; 两个阶段都允许
+        if (this.deal.phase !== 'declare' && this.deal.phase !== 'dealing')
+            return {ok: false, error: '当前不是叫主阶段'};
         const r = this._run(`(()=>{
             const seat=${seat}, suit=${JSON.stringify(suit)}, strength=${Number(strength)||0};
             if(phase!=='deal') return {ok:false,error:'当前不是叫主阶段'};
@@ -266,14 +336,17 @@ class ShengjiEngine {
     }
 
     confirmDeclare() {
-        if (this.deal.phase !== 'declare') return {ok: false, error: '当前不是叫主阶段'};
+        if (this.deal.phase !== 'declare') return {ok: false, error: '当前不是抢主窗口'};
         this.finishDeclare();
+        if (this.onFinishDeclare) this.onFinishDeclare();
         return {ok: true};
     }
 
     finishDeclare() {
-        if (this.deal.phase !== 'declare') return;
+        if (this.deal.phase !== 'declare' && this.deal.phase !== 'dealing') return;
+        if (this.deal.phase === 'dealing') this._finishDealing();  // 兜底: 先补齐牌再定主
         this._clearTimer();
+        this._clearDealTimer();
         this.declareDeadline = 0;
         this._run('finishDeclare();');   // 内部会 beginBury -> AI 座位自动 aiBury -> startPlay
         this._syncDeal();
@@ -305,6 +378,27 @@ class ShengjiEngine {
         })()`);
         if (r.ok) this._syncDeal();
         return r;
+    }
+
+    /* ---------- 提示: 与单机 onHint 同源(aiLead / aiFollow / buryPicks), 保证一定合法 ---------- */
+    hint(seat) {
+        if (this.deal.phase === 'bury') {
+            if (seat !== this.deal.declarerSeat) return [];
+            return this._run(`buryPicks(${seat}).map(c=>c.id)`) || [];
+        }
+        if (this.deal.phase !== 'play' || seat !== this.deal.currentPlayer) return [];
+        return this._run(`(()=>{
+            const seat=${seat}, pos=turnPos;
+            let cards = pos===0 ? aiLead(seat) : aiFollow(seat);
+            /* 复刻单机 takeTurn 的甩牌防御; aiFollow 内部已有 forcedFollow 兜底 */
+            if(pos===0 && cards && cards.length && !detectCombo(cards)){
+                const tw=validateThrow(cards);
+                const fail=tw.ok ? throwBeatable(cards,tw.group,seat) : null;
+                if(fail){ cards=fail; }
+                else if(!tw.ok){ cards=[cards[0]]; }
+            }
+            return cards && cards.length ? cards.map(c=>c.id) : [];
+        })()`) || [];
     }
 
     /* ---------- 出牌意图(权威校验) ---------- */
@@ -378,9 +472,9 @@ class ShengjiEngine {
         this.isHuman = isHuman || this.isHuman;
         let guard = 0;
         while (guard++ < 500) {
-            if (this.deal.phase === 'declare') {
+            if (this.deal.phase === 'dealing' || this.deal.phase === 'declare') {
                 this._aiDeclarePass();
-                // 窗口未结束就停下等人(定时器或 confirmDeclare 会收官)
+                // 发牌由 _dealTimer 驱动, 抢主窗口由 _timer 收官; 这里只补 AI 亮主, 不推进
                 break;
             }
             if (this.deal.phase === 'bury') {
@@ -422,18 +516,15 @@ class ShengjiEngine {
     nextDeal() {
         if (this.deal.phase !== 'over') return {ok: false, error: '本局尚未结束'};
         if (this.matchOver) return {ok: false, error: '本场已结束'};
-        this._run('__overlay=null; startDeal();');
-        for (let i = 0; i < 101; i++) this._run('if(phase==="deal") dealStep();');
-        this.declareDeadline = Date.now() + DECLARE_WINDOW_MS;
-        this._run(`declareDeadline=Date.now()+${DECLARE_WINDOW_MS};`);
+        this._clearTimer();
+        this._clearDealTimer();
+        this._run('__overlay=null; startDeal();');   // 内部先发第 1 张
+        this.declareDeadline = 0;
+        this._aiDeclarePass();
         this._syncDeal();
-        this._timer = setTimeout(() => {
-            this._timer = null;
-            if (this.deal.phase === 'declare') {
-                this.finishDeclare();
-                if (this.onFinishDeclare) this.onFinishDeclare();
-            }
-        }, DECLARE_WINDOW_MS);
+        if (this.onDealStep) this.onDealStep();
+        if (this.instantDeal) this._finishDealing();
+        else this._startDealTimer();
         return {ok: true};
     }
 
@@ -466,7 +557,8 @@ class ShengjiEngine {
             teamPoints: st.teamPoints, throwPenalty: st.throwPenalty,
             recentTricks: st.recent, firstDeal: st.firstDeal,
             declareLeft: st.declareLeft,
-            declareOptions: phase === 'declare'
+            dealIdx: this.deal.dealIdx || 0, dealTotal: DEAL_TOTAL,
+            declareOptions: (phase === 'declare' || phase === 'dealing')
                 ? this._run(`declareOptions(${seat}).filter(o=>canDeclare(${seat},o.suit,o.strength))`)
                 : [],
             result: phase === 'over' ? this._result() : null,
