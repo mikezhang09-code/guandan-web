@@ -31,8 +31,11 @@
 
   /* 大厅 / 等待室 */
   .gd-screen { position:absolute; inset:0; z-index:30; display:flex; align-items:center; justify-content:center; padding:20px; background:var(--felt); }
-  .gd-panel { width:min(430px,100%); background:var(--chip-bg); border:1px solid var(--panel-edge); border-radius:16px; padding:24px; box-shadow:0 18px 50px rgba(0,0,0,.42); }
+  .gd-panel { width:min(430px,100%); background:var(--chip-bg); border:1px solid var(--panel-edge); border-radius:16px; padding:24px; box-shadow:0 18px 50px rgba(0,0,0,.42); max-height:100%; box-sizing:border-box; overflow-y:auto; }
   .gd-panel h2 { margin:0 0 6px; font-family:var(--font-display); font-weight:var(--title-weight); font-size:20px; color:var(--ink); }
+  .gd-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
+  .gd-head h2 { margin:0; }
+  .gd-head button { flex:0 0 auto; padding:8px 12px; font-size:12px; }
   .gd-sub { color:var(--sub); font-size:12px; margin:0 0 18px; line-height:1.5; }
   .gd-panel label { display:block; color:var(--sub); font-size:12px; margin-bottom:12px; }
   .gd-panel input { width:100%; box-sizing:border-box; margin-top:5px; padding:10px 12px; font-family:var(--font-body); font-size:14px; color:var(--ink); background:var(--felt); border:1px solid var(--panel-edge); border-radius:10px; outline:none; }
@@ -44,11 +47,22 @@
   .gd-panel button:disabled { opacity:.42; cursor:not-allowed; }
   .gd-sep { text-align:center; color:var(--sub); font-size:11px; margin:14px 0 2px; }
   .gd-code { color:var(--accent); letter-spacing:.22em; font-family:var(--font-rank); }
+  .gd-hidden { margin-left:8px; padding:2px 8px; font-family:var(--font-body); font-size:11px; font-weight:500; color:var(--sub); border:1px solid var(--panel-edge); border-radius:8px; vertical-align:middle; }
   .gd-seats { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:14px 0; }
   .gd-seat { border:1px solid var(--panel-edge); border-radius:10px; padding:10px 12px; font-family:var(--font-body); font-size:12px; color:var(--ink); min-height:46px; }
   .gd-seat .who { color:var(--sub); font-size:10.5px; display:block; margin-bottom:3px; }
   .gd-seat .rdy { color:var(--accent); font-weight:700; }
   .gd-seat .off { color:var(--card-red); }
+  .gd-panel label.gd-check { display:flex; align-items:center; gap:8px; margin:10px 0 0; cursor:pointer; line-height:1.5; }
+  .gd-panel .gd-check input { width:18px; height:18px; flex:0 0 auto; margin:0; padding:0; accent-color:var(--accent); }
+  .gd-rooms { display:flex; flex-direction:column; gap:8px; margin-top:8px; max-height:190px; overflow-y:auto; }
+  .gd-rooms-empty { color:var(--sub); font-size:12px; text-align:center; padding:10px 0; }
+  .gd-panel button.gd-room { display:flex; flex:0 0 auto; align-items:center; gap:10px; text-align:left; background:transparent; color:var(--ink); border:1px solid var(--panel-edge); }
+  .gd-panel button.gd-room:hover { border-color:var(--accent); }
+  .gd-room-info { flex:1; min-width:0; }
+  .gd-room-names { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .gd-room-state { display:block; margin-top:3px; font-size:11px; font-weight:500; color:var(--sub); }
+  .gd-room-free { flex:0 0 auto; font-size:12px; color:var(--accent); }
   .gd-conn { text-align:center; color:var(--sub); font-size:11px; margin-top:14px; }
   .gd-conn.live { color:var(--accent); }
   .gd-tip { color:var(--sub); font-size:11px; text-align:center; margin-top:12px; line-height:1.5; }
@@ -96,17 +110,19 @@
   <!-- 大厅 -->
   <div id="lobby" class="gd-screen">
     <div class="gd-panel">
-      <h2>掼蛋 · 联机对战</h2>
+      <div class="gd-head"><h2>掼蛋 · 联机对战</h2><button id="btnHome" class="ghost" type="button">‹ 返回主页</button></div>
       <p class="gd-sub">4 人 2 队。分享房号即可同桌；空位或掉线由电脑自动托管。</p>
       <label>你的昵称<input id="inpName" maxlength="12" placeholder="玩家" autocomplete="off"></label>
       <div class="gd-row"><button id="btnCreate">创建房间</button></div>
+      <label class="gd-check"><input type="checkbox" id="chkHidden">不公开（不出现在房间列表里，只能凭房号或邀请链接加入）</label>
+      <div class="gd-sep">有空位的房间（点一下加入）</div>
+      <div class="gd-rooms" id="roomList"><span class="gd-rooms-empty">连接后显示</span></div>
       <div class="gd-sep">或凭房号加入</div>
       <div class="gd-row">
         <input id="inpCode" maxlength="4" placeholder="房号（4 位）" style="text-transform:uppercase" autocomplete="off">
         <button id="btnJoin" class="ghost" style="flex:0 0 auto">加入</button>
       </div>
       <div class="gd-conn" id="lobbyConn">连接中…</div>
-      <div class="gd-row"><button id="btnHome" class="ghost" type="button">‹ 返回主页（选游戏 / 单机 / 联机）</button></div>
       <div class="gd-tip">提示：单机版仍在首页，一人对三 AI 的玩法完全保留。</div>
     </div>
   </div>
@@ -114,7 +130,7 @@
   <!-- 等待室 -->
   <div id="waiting" class="gd-screen" style="display:none">
     <div class="gd-panel">
-      <h2>房间 <span class="gd-code" id="waitCode"></span></h2>
+      <h2>房间 <span class="gd-code" id="waitCode"></span><small id="waitHidden" class="gd-hidden" style="display:none">不公开</small></h2>
       <p class="gd-sub">把房号发给朋友。所有人都准备好后，任一人点「开始」——空位交给电脑。</p>
       <div class="gd-seats" id="waitSeats"></div>
       <div class="gd-row">
@@ -143,6 +159,7 @@
 <script src="../voices.js"></script>
 <script src="sound.js"></script>
 <script src="net.js"></script>
+<script src="rooms.js"></script>
 <script>
 /* 掼蛋联机前端 —— 只发意图, 只按 viewFor 的脱敏视图渲染。
    座位相对化: 服务端 seat 固定 0..3, 我的座位是 mySeat; rel=(seat-mySeat+4)%4 决定屏幕方位
@@ -154,6 +171,7 @@
   var NAME_KEY = 'guandan_online_name_v1';
 
   var net = null;              // 连接层(net.js)
+  var rooms = null;            // 大厅房间列表(rooms.js)
   var live = false;
   var pending = false;         // 已发出意图、还没等到服务端回音: 防止连点重复提交
   var mySeat = 0;
@@ -173,6 +191,7 @@
   /* ---------- 连接状态 ---------- */
   function setConn(on, text) {
     live = on;
+    rooms.status(on);
     if (!on) pending = false;
     $('connDot').classList.toggle('live', !!on);
     $('connText').textContent = text;
@@ -193,7 +212,9 @@
 
   /* ---------- 消息处理 ---------- */
   function handle(m) {
+    if (m.type === 'rooms') { rooms.render(m.rooms || []); return; }   // 列表轮询的回音, 不能解开别的操作的锁
     pending = false;
+    if (m.type === 'created' || m.type === 'joined') $('waitHidden').style.display = m.hidden ? '' : 'none';
     switch (m.type) {
       case 'hello': break;
       case 'pong': break;
@@ -225,6 +246,7 @@
       case 'hint': showHint(m); break;
       case 'error':
         CardTableUI.toast(m.error || '操作失败', 'warn');
+        if (screen === 'lobby') rooms.refresh();     // 多半是房间刚满或刚散, 列表要跟上
         if (screen === 'table' && view) updateControls();
         break;
       case 'replaced':
@@ -232,7 +254,6 @@
         break;
       case 'left':
         resetTable();
-        if (goHome) { location.href = HOME; return; }
         showLobby();
         break;
     }
@@ -529,9 +550,9 @@
       body += r.notes.map(function (n) { return n.replace(/team(\d)/g, function (_, t) { return teamLabel(+t) + ' '; }).replace(/ \(gain=\d\)/, ''); }).join('<br>');
       body += '</div>';
     }
-    var label = r.matchOver ? '返回主页' : '下一局';
+    var label = r.matchOver ? '返回大厅' : '下一局';
     CardTableUI.showOverlay(title, body, function () {
-      if (r.matchOver) { leaveTable(); return; }
+      if (r.matchOver) { leaveRoom(); return; }
       // 断线时点了没发出去: 下次推送再弹一次, 不能让玩家卡在没有按钮的结算画面
       if (!act({ type: 'next' })) resultShown = false;
     }, label);
@@ -541,12 +562,13 @@
   $('theme-toggle').onclick = function () { Theme.toggle(); syncThemeIcon(); };
   $('orient-toggle').onclick = function () { Orient.cycle(); };
   $('sound-toggle').onclick = function () { OnlineSound.toggleMute(); };
-  $('btnCreate').onclick = function () { act({ type: 'create', game: 'guandan', name: net.rememberName() }); };
+  $('btnCreate').onclick = function () { act({ type: 'create', game: 'guandan', name: net.rememberName(), hidden: $('chkHidden').checked }); };
   $('btnJoin').onclick = function () {
     var code = ($('inpCode').value || '').trim().toUpperCase();
     if (code.length !== 4) { CardTableUI.toast('请输入 4 位房号', 'warn'); return; }
-    act({ type: 'join', game: 'guandan', code: code, name: net.rememberName() });
+    joinRoom(code);
   };
+  function joinRoom(code) { act({ type: 'join', game: 'guandan', code: code, name: net.rememberName() }); }
   $('inpCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('btnJoin').click(); });
   $('btnReady').onclick = function () {
     var me = seats[mySeat];
@@ -562,14 +584,12 @@
       CardTableUI.showOverlay('邀请链接', link, function () {}, '关闭');
     }
   };
-  var HOME = '../index.html', goHome = false;
-  /* 离开牌桌直接回主页(重新选游戏、单机或联机); 等服务端确认离座后再跳, 见 handle 的 'left' */
-  function leaveTable() { goHome = true; net.leave(); }
-  $('btnHome').onclick = function () { location.href = HOME; };
+  $('btnHome').onclick = function () { location.href = '../index.html'; };   // 重新选游戏、单机或联机
+  /* 离开后回到大厅: 可以换个房间, 也可以从那里返回主页 */
   function leaveRoom() { net.leave(); }
   /* 牌局中离开会丢掉座位, 先确认, 免得误触 */
   $('btnLeave').onclick = function () {
-    CardTableUI.showOverlay('离开牌局？', '你的座位会交给电脑接手，离开后会回到主页，不能再回到这个座位。', leaveTable, '离开', '继续打');
+    CardTableUI.showOverlay('离开牌局？', '你的座位会交给电脑接手，离开后不能再回到这个座位。你会回到大厅，可以换房间或返回主页。', leaveRoom, '离开', '继续打');
   };
   $('btnLeaveWait').onclick = leaveRoom;
   $('btnPlay').onclick = doPlay;
@@ -589,6 +609,10 @@
   OnlineSound.init();
   window.addEventListener('click', function () { OnlineSound.init(); }, { once: true });
   window.addEventListener('touchstart', function () { OnlineSound.init(); }, { once: true });
+  rooms = OnlineRooms.create({
+    el: $('roomList'), game: 'guandan', join: joinRoom,
+    net: function () { return net; }, inLobby: function () { return screen === 'lobby'; }
+  });
   showLobby();
   net = OnlineNet.create({
     game: 'guandan', sessionKey: SESSION_KEY, nameKey: NAME_KEY,

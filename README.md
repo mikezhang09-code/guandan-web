@@ -50,6 +50,7 @@
 | `guandan.html` | 掼蛋单机游戏（一人对三 AI，行为冻结） |
 | `shengji.html` | 升级单机游戏（一人对三 AI，行为冻结；同时是联机服务端内核的规则/AI 真相） |
 | `online/guandan.html` | 掼蛋联机页（多人对战，需先启动 `server/index.js`；与单机页共用规则/AI） |
+| `online/rooms.js` | 联机大厅的「有空位的房间」列表，点一下直接加入 |
 | `online/shengji.html` | 升级联机页（抢主 / 埋底 / 甩牌 / 抠底结算，按服务端脱敏视图渲染） |
 | `help.html` | 规则与实例（掼蛋 / 升级 标签页切换） |
 | `theme.css` / `theme.js` | 共用主题（毡影 / 墨玉）与横竖屏切换 |
@@ -113,7 +114,7 @@ node server/test_shengji_engine.js     # 升级内核: 叫主/埋底/跟牌/脱�
 node server/test_room.js               # 房间: 座位/准备/托管/脱敏/断线重连/下一局
 ```
 
-联机服务在 `server/index.js`：HTTP 静态托管 + WebSocket 信令（`/ws`），零第三方依赖（手写最小 RFC6455，仅用 Node 内置模块）。启动后用浏览器打开首页即可，联机客户端通过 WebSocket 建房/加入。启动与端到端测试：
+联机服务在 `server/index.js`：HTTP 静态托管 + WebSocket 信令（`/ws`），零第三方依赖（手写最小 RFC6455，仅用 Node 内置模块）。启动后用浏览器打开首页即可，联机客户端通过 WebSocket 建房，或从大厅列出的空位房间里选一个加入（也可输房号）。有空位的房间默认公开列出；建房时勾选「不公开」则只能凭房号或邀请链接加入。启动与端到端测试：
 
 ```bash
 node server/index.js --port 8080            # 启动服务(默认 0.0.0.0:8080)

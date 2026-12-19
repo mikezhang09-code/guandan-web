@@ -50,6 +50,7 @@ class Room {
         this.tokens = new Map();                  // token -> seat
         this.started = false;
         this.createdAt = Date.now();
+        this.hidden = !!opt.hidden;               // 不公开: 不进大厅列表, 只能凭房号/邀请链接加入
         // 升级: 逐张发牌推送 + 抢主窗口定时收官后继续 AI 托管
         if (this.game === 'shengji') {
             this.engine.onDealStep = () => {
@@ -78,7 +79,7 @@ class Room {
         }
         let seat = this.seats.findIndex(s => s === null);
         if (seat < 0 && !this.started) {
-            seat = this.seats.findIndex(s => !s.connected && Date.now() - s.offlineAt > STALE_SEAT_MS);
+            seat = this.seats.findIndex(s => this._stale(s));
             if (seat >= 0) this.tokens.delete(this.seats[seat].token);
         }
         if (seat < 0) return { ok: false, code: 'ROOM_FULL', error: '房间已满' };
@@ -89,6 +90,16 @@ class Room {
         this.pushAll();
         this.schedule();          // 中途入座: 接手原本由 AI 托管的座位
         return { ok: true, seat, token };
+    }
+
+    /* 等待室里离线太久的座位可以让给新人; 牌局中的掉线座位一直给本人留着 */
+    _stale(s) {
+        return !this.started && !!s && !s.connected && Date.now() - s.offlineAt > STALE_SEAT_MS;
+    }
+
+    /* 新人现在能坐的座位数, 与 join 同一口径 */
+    freeSeats() {
+        return this.seats.filter(s => s === null || this._stale(s)).length;
     }
 
     leave(token) {
@@ -426,6 +437,17 @@ class RoomManager {
         const room = this.rooms.get(key);
         if (room) { clearTimeout(room._reapTimer); room.dispose(); }
         return this.rooms.delete(key);
+    }
+
+    /* 大厅列表: 公开的、有真人在线、还有空位、本场没打完的房间。等人的排前面, 其次人多的、新建的。
+       只给房号、昵称和空位数, 不含 token 和牌局内容。 */
+    openRooms(game, limit = 30) {
+        return [...this.rooms.values()]
+            .filter(r => r.game === game && !r.hidden && !r.engine.matchOver && r.freeSeats() > 0 && r.seats.some(s => s && s.connected))
+            .map(r => ({ r, players: r.seats.filter(s => s && s.connected).map(s => s.name) }))
+            .sort((a, b) => (a.r.started - b.r.started) || (b.players.length - a.players.length) || (b.r.createdAt - a.r.createdAt))
+            .slice(0, limit)
+            .map(({ r, players }) => ({ code: r.code, started: r.started, players, free: r.freeSeats() }));
     }
 
     count() {

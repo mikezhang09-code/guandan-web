@@ -1,7 +1,7 @@
 'use strict';
 /* 掼蛋联机服务 —— HTTP 静态托管 + WebSocket 信令。
    启动: node server/index.js [--port 8080] [--host 0.0.0.0]
-   信令: create / join / ready / start / play / pass / return / declare / confirmDeclare / skipDeal / hint / bury / next / leave / ping
+   信令: rooms / create / join / ready / start / play / pass / return / declare / confirmDeclare / skipDeal / hint / bury / next / leave / ping
    安全性: 客户端只发意图; 服务端判定合法; 每条 state 按座位脱敏(只给本人手牌)。 */
 const http = require('http');
 const fs = require('fs');
@@ -130,14 +130,19 @@ function createServer(opt = {}) {
 
         if (type === 'ping') { reply(conn, { type: 'pong', t: msg.t }); return; }
 
+        if (type === 'rooms') {
+            reply(conn, { type: 'rooms', rooms: mgr.openRooms(msg.game === 'shengji' ? 'shengji' : 'guandan') });
+            return;
+        }
+
         if (type === 'create') {
             const game = msg.game === 'shengji' ? 'shengji' : 'guandan';
-            const r = mgr.create({ game });
+            const r = mgr.create({ game, hidden: msg.hidden === true });
             if (!r.ok) { reply(conn, { type: 'error', error: r.error }); return; }
             detach(conn);
             const j = r.room.join(msg.name || '玩家');
             bind(conn, r.room, j.seat, j.token);
-            reply(conn, { type: 'created', code: r.code, game, seat: j.seat, token: j.token, seats: r.room.occupancy() });
+            reply(conn, { type: 'created', code: r.code, game, hidden: r.room.hidden, seat: j.seat, token: j.token, seats: r.room.occupancy() });
             return;
         }
 
@@ -153,7 +158,7 @@ function createServer(opt = {}) {
             detach(conn, j.token);
             bind(conn, room, j.seat, j.token);
             reply(conn, {
-                type: 'joined', code: room.code, game: room.game, seat: j.seat, token: j.token,
+                type: 'joined', code: room.code, game: room.game, hidden: room.hidden, seat: j.seat, token: j.token,
                 reconnected: !!j.reconnected, seats: room.occupancy(), confirmed: [...room.confirmed],
                 view: room.started ? room.engine.viewFor(j.seat) : null
             });

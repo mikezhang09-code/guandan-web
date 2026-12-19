@@ -139,6 +139,9 @@ pushes a per-seat redacted view. Run all `server/test_*.js` after any change her
 - VM strings in the Shengji engine (`__overlay` title/body) are written from seat 0's perspective and `endDeal` has
   already switched `declarerTeam` to the next dealer: clients must use the structured `result` fields.
 - Timer callbacks must never throw (it kills every room); engine failures fall back to an always-legal play.
+- The lobby's open-room list is `online/rooms.js` polling `{type:'rooms'}` → `RoomManager.openRooms()`; it must use the same
+  seat rule as `Room.join` (`freeSeats`). Rooms are listed by default; `hidden` rooms (checkbox at creation) are
+  joinable by code only.
 - `online/net.js` owns the socket: every message expects a reply within 8s or it reconnects, so every server command
   must answer with a push, a reply or an error.
 

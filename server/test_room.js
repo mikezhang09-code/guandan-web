@@ -367,6 +367,31 @@ function paced(game, seed) {
         check(' 掉线: 宽限期后 AI 接手', await until(() => room.waitingSeat() !== 0, 1000));
         mgr.destroy('PACE');
     }
+    {
+        // 大厅列表: 只列新人真能坐进去的房间
+        const mgr = new RoomManager({ ai });
+        const A = mgr.create({ code: 'AAAA', game: 'guandan' }).room, B = mgr.create({ code: 'BBBB', game: 'guandan' }).room;
+        const S = mgr.create({ code: 'SSSS', game: 'shengji' }).room;
+        mgr.create({ code: 'EEEE', game: 'guandan' });                      // 没人的房间
+        const a = A.join('甲'); B.join('乙'); B.join('丙'); S.join('丁');
+        const codes = g => mgr.openRooms(g).map(r => r.code).join();
+        check(' 列表: 按游戏分开, 人多的在前, 不列没人的', codes('guandan') === 'BBBB,AAAA' && codes('shengji') === 'SSSS', codes('guandan'));
+        const row = mgr.openRooms('guandan')[0];
+        check(' 列表: 空位数与昵称', row.free === 2 && row.players.join() === '乙,丙' && row.started === false);
+        check(' 列表: 不泄露 token', !JSON.stringify(mgr.openRooms('guandan')).includes(a.token) && Object.keys(row).sort().join() === 'code,free,players,started');
+        const H = mgr.create({ code: 'HHHH', game: 'guandan', hidden: true }).room; H.join('密');
+        check(' 列表: 不公开的房间不列, 但凭房号能进', codes('guandan') === 'BBBB,AAAA' && mgr.get('hhhh').join('友').ok);
+        B.started = true;
+        check(' 列表: 牌局中的房间排在等人的后面', codes('guandan') === 'AAAA,BBBB');
+        B.started = false; B.join('戊'); B.join('己');
+        check(' 列表: 满员不列', codes('guandan') === 'AAAA');
+        B.disconnect(B.seats[3].token); check(' 列表: 刚掉线的座位还留着', codes('guandan') === 'AAAA');
+        B.seats[3].offlineAt = Date.now() - 61 * 1000;
+        check(' 列表: 离线过久的座位算空位, 且真能坐进去', codes('guandan') === 'BBBB,AAAA' && B.join('庚').ok);
+        A.disconnect(a.token); check(' 列表: 全员离线的房间不列', codes('guandan') === '');
+        S.engine.matchOver = true; check(' 列表: 打完的房间不列', codes('shengji') === '');
+        for (const c of [...mgr.rooms.keys()]) mgr.destroy(c);
+    }
     console.log(`\n房间层测试: ${pass} 通过 / ${fail} 失败`);
     process.exit(fail ? 1 : 0);
 })().catch(e => { console.error('测试异常:', e); process.exit(1); });

@@ -160,6 +160,28 @@ function httpGet(port, pathname) {
     }
     c4.close();
 
+    // 大厅房间列表: 没入座的连接也能查; 看到的房间能直接加入, 走后消失
+    const host = new Client(url), guest = new Client(url);
+    await Promise.all([host.ready(), guest.ready()]);
+    host.send({ type: 'create', name: '房主' }); await sleep(80);
+    const lobbyCode = host.last('created').code;
+    guest.send({ type: 'rooms', game: 'guandan' }); guest.send({ type: 'rooms', game: 'shengji' }); await sleep(80);
+    const lists = guest.msgs.filter(m => m.type === 'rooms');
+    check('未入座可查房间列表', lists.length === 2 && lists[0].rooms.some(r => r.code === lobbyCode && r.free === 3 && r.players[0] === '房主'), JSON.stringify(lists));
+    check('别的游戏的列表里没有它', lists[1] && !lists[1].rooms.some(r => r.code === lobbyCode));
+    guest.send({ type: 'join', game: 'guandan', code: lobbyCode, name: '客' }); await sleep(80);
+    check('从列表加入成功', !!guest.last('joined') && guest.last('joined').seat === 1);
+    host.send({ type: 'leave' }); guest.send({ type: 'leave' }); await sleep(80);
+    guest.send({ type: 'rooms', game: 'guandan' }); await sleep(80);
+    check('人走后房间从列表消失', !guest.last('rooms').rooms.some(r => r.code === lobbyCode));
+    host.send({ type: 'create', name: '房主', hidden: true }); await sleep(80);
+    const secret = host.last('created');
+    guest.send({ type: 'rooms', game: 'guandan' }); await sleep(80);
+    check('不公开的房间不进列表', secret.hidden === true && !guest.last('rooms').rooms.some(r => r.code === secret.code));
+    guest.send({ type: 'join', game: 'guandan', code: secret.code, name: '客' }); await sleep(80);
+    check('不公开的房间凭房号可加入', guest.last('joined').code === secret.code && guest.last('joined').hidden === true);
+    host.close(); guest.close();
+
     // 清理
     [c1, c2, c3b].forEach(c => c.close());
     await sleep(50);
