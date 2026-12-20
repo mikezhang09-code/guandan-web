@@ -26,7 +26,7 @@
   /* 中央文字承担「等谁出牌 / 谁赢墩」的提示, 不能用水印那种几乎看不见的淡色 */
   #center-hint { font-size:15px; font-weight:600; color:var(--ink); opacity:.78; }
   #center-hint.myturn { font-size:20px; color:var(--accent); opacity:1; }
-  .cg-table .cg-toast { top:64%; }   /* 让开正中的「轮到你出牌」 */
+  #toast { z-index:35; }   /* 高过 .gd-screen 和 #overlay */
   .cg-center.myturn { color: var(--accent); font-size: 20px; opacity: .9; }
 
   /* 大厅 / 等待室 */
@@ -92,7 +92,6 @@
     <div class="seat" id="seat1"><span class="name">右家</span><div class="count"></div><div class="played"></div></div>
     <div class="seat" id="seat3"><span class="name">左家</span><div class="count"></div><div class="played"></div></div>
     <div class="seat" id="seat0"><div class="played"></div></div>
-    <div class="cg-toast" id="toast"></div>
   </div>
 
   <div id="hand-area">
@@ -119,7 +118,7 @@
       <div class="gd-rooms" id="roomList"><span class="gd-rooms-empty">连接后显示</span></div>
       <div class="gd-sep">或凭房号加入</div>
       <div class="gd-row">
-        <input id="inpCode" maxlength="4" placeholder="房号（4 位）" style="text-transform:uppercase" autocomplete="off">
+        <input id="inpCode" maxlength="12" placeholder="房号（4 位）" style="text-transform:uppercase" autocomplete="off">
         <button id="btnJoin" class="ghost" style="flex:0 0 auto">加入</button>
       </div>
       <div class="gd-conn" id="lobbyConn">连接中…</div>
@@ -144,6 +143,9 @@
       <div class="gd-conn" id="waitConn"></div>
     </div>
   </div>
+
+  <!-- 提示条放在牌桌之外: .cg-table 自成层叠上下文, 放里面会被大厅/等待室盖住, 报错就看不见 -->
+  <div class="cg-toast" id="toast"></div>
 
   <!-- 结算 / 提示 overlay -->
   <div id="overlay"><div class="cg-modal">
@@ -252,7 +254,7 @@
         break;
       case 'hint': showHint(m); break;
       case 'error':
-        CardTableUI.toast(m.error || '操作失败', 'warn');
+        CardTableUI.toast(m.error || '操作失败', 'warn', screen === 'lobby' ? 4000 : 0);
         if (screen === 'lobby') rooms.refresh();     // 多半是房间刚满或刚散, 列表要跟上
         if (screen === 'table' && view) updateControls();
         break;
@@ -575,7 +577,7 @@
   $('sound-toggle').onclick = function () { OnlineSound.toggleMute(); };
   $('btnCreate').onclick = function () { act({ type: 'create', game: 'guandan', name: net.rememberName(), hidden: $('chkHidden').checked }); };
   $('btnJoin').onclick = function () {
-    var code = ($('inpCode').value || '').trim().toUpperCase();
+    var code = OnlineNet.cleanCode($('inpCode').value);
     if (code.length !== 4) { CardTableUI.toast('请输入 4 位房号', 'warn'); return; }
     joinRoom(code);
   };

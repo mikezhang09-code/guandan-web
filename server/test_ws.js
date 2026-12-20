@@ -135,7 +135,8 @@ function httpGet(port, pathname) {
     // 用错游戏页 / 失效会话
     const c4 = new Client(url); await c4.ready();
     c4.send({ type: 'join', code: created.code, game: 'shengji', name: 'x' }); await sleep(50);
-    check('串游戏被拒', c4.errors().slice(-1)[0].code === 'WRONG_GAME');
+    const wrongGame = c4.errors().slice(-1)[0];
+    check('串游戏被拒, 并告知正确的游戏和房号', wrongGame.code === 'WRONG_GAME' && wrongGame.game === 'guandan' && wrongGame.room === created.code, JSON.stringify(wrongGame));
     c4.send({ type: 'join', code: created.code, token: 'stale', name: 'x' }); await sleep(50);
     check('失效 token 明确报 SESSION_EXPIRED', c4.errors().slice(-1)[0].code === 'SESSION_EXPIRED');
     c4.send({ type: 'join', code: 'ZZZZ', name: 'x' }); await sleep(50);

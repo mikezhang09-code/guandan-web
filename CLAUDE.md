@@ -141,6 +141,9 @@ pushes a per-seat redacted view. Run all `server/test_*.js` after any change her
 - VM strings in the Shengji engine (`__overlay` title/body) are written from seat 0's perspective and `endDeal` has
   already switched `declarerTeam` to the next dealer: clients must use the structured `result` fields.
 - Timer callbacks must never throw (it kills every room); engine failures fall back to an always-legal play.
+- Lobby errors go through the toast, which must stack above `.gd-screen` (it was once hidden behind it, so a failed join
+  looked like nothing happened). A code for the other game's room gets `WRONG_GAME` + `game`/`room`, and `net.js` redirects
+  to that game's page with `?code=…&join=1`, which joins once on connect.
 - The lobby's open-room list is `online/rooms.js` polling `{type:'rooms'}` → `RoomManager.openRooms()`; it must use the same
   seat rule as `Room.join` (`freeSeats`). Rooms are listed by default; `hidden` rooms (checkbox at creation) are
   joinable by code only.

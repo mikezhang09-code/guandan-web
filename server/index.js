@@ -150,7 +150,8 @@ function createServer(opt = {}) {
             const room = mgr.get(msg.code);
             if (!room) { reply(conn, { type: 'error', code: 'NO_ROOM', error: '房间不存在或已结束' }); return; }
             if (msg.game && msg.game !== room.game) {
-                reply(conn, { type: 'error', code: 'WRONG_GAME', error: `这是${room.game === 'shengji' ? '升级' : '掼蛋'}房间，请从对应的联机页加入` });
+                // 带上真正的游戏和房号, 客户端据此自动转到对应的联机页
+                reply(conn, { type: 'error', code: 'WRONG_GAME', game: room.game, room: room.code, error: `这是${room.game === 'shengji' ? '升级' : '掼蛋'}房间，请从对应的联机页加入` });
                 return;
             }
             const j = room.join(msg.name || '玩家', typeof msg.token === 'string' ? msg.token : undefined);

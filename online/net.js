@@ -13,6 +13,12 @@
   function param(name) {
     try { return new URLSearchParams(location.search).get(name) || ''; } catch (e) { return ''; }
   }
+  /* 房号可能是从聊天里粘来的, 或用中文输入法打出全角字母数字: 统一成大写半角, 去掉空格标点 */
+  function cleanCode(s) {
+    s = String(s || '');
+    if (s.normalize) s = s.normalize('NFKC');
+    return s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
   function serverHost() {
     var h = location.host || '';
     if (param('host')) return param('host');
@@ -27,8 +33,13 @@
     var reconnectTimer = null, pingTimer = null, replyTimer = null, connectTimer = null;
     var session = load();
     /* 点了别人的邀请链接(房号与旧会话不同): 以链接为准, 不要自动跳回旧房间 */
-    var invited = param('code').toUpperCase();
+    var invited = cleanCode(param('code'));
     if (session && invited && session.code !== invited) clear();
+    /* 从另一个游戏的联机页转过来的(见 toRightGame): 连上后直接加入, 只做一次 */
+    var autoJoin = !!invited && param('join') === '1';
+    if (autoJoin) {
+      try { var here = new URL(location.href); here.searchParams.delete('join'); history.replaceState(null, '', here); } catch (e) {}
+    }
 
     function load() {
       try {
@@ -112,6 +123,8 @@
         pingTimer = setInterval(ping, PING_MS);
         /* 有会话则自动回到原座位 */
         if (session) raw({ type: 'join', game: opt.game, code: session.code, name: session.name, token: session.token });
+        else if (autoJoin) raw({ type: 'join', game: opt.game, code: invited, name: rememberName() });
+        autoJoin = false;
       };
       socket.onmessage = function (e) {
         if (!current()) return;
@@ -121,6 +134,15 @@
       };
       socket.onclose = function () { if (current()) drop(); };
       socket.onerror = function () {};
+    }
+    /* 房号是对的, 只是进错了游戏(在升级页输了掼蛋的房号): 带着房号和昵称转到对应的页面并直接加入 */
+    function toRightGame(m) {
+      var key = opt.nameKey.replace(opt.game, m.game);
+      try { if (!localStorage.getItem(key)) localStorage.setItem(key, rememberName()); } catch (e) {}
+      var u = new URL(m.game + '.html', location.href);
+      if (param('host')) u.searchParams.set('host', param('host'));
+      u.searchParams.set('code', m.room); u.searchParams.set('join', '1');
+      location.href = u.toString();
     }
     function raw(obj) { ws.send(JSON.stringify(obj)); expectReply(); }
     function ping() { if (live()) raw({ type: 'ping', t: Date.now() }); }
@@ -135,6 +157,11 @@
         var old = ws; ws = null; clearTimers();
         if (old) { try { old.close(); } catch (e) {} }
         status(false, '已在其他页面打开');
+      }
+      if (m.type === 'error' && m.code === 'WRONG_GAME' && m.room && (m.game === 'guandan' || m.game === 'shengji')) {
+        opt.toast('这是' + (m.game === 'shengji' ? '升级' : '掼蛋') + '房间，正在转过去…', 'info', 4000);
+        toRightGame(m);
+        return;
       }
       if (m.type === 'error' && (m.code === 'NO_ROOM' || m.code === 'SESSION_EXPIRED') && session) {
         /* 房间已回收或服务器重启过: 旧会话作废, 回大厅, 不再反复报错 */
@@ -181,5 +208,5 @@
     };
   }
 
-  root.OnlineNet = { create: create, serverHost: serverHost };
+  root.OnlineNet = { create: create, serverHost: serverHost, cleanCode: cleanCode };
 })(window);
