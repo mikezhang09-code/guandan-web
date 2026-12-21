@@ -108,8 +108,8 @@ const GUANDAN_TESTS = `
     const mv=aiMove(0);
     check('掼蛋: AI 用同花顺压 5 炸', mv && mv.desc.type==='straightflush', mv?mv.desc.type:'pass');
   }
-  // 竞技规则边界: 2 可进入五张单牌顺子(最小 23456)，但不进入三连对/钢板；
-  // A 只作最大张(最大 10JQKA; 红桃百搭可代位)
+  // 标准竞技规则边界: A 可作 1(最小顺子 A2345 / 三连对 AA2233 / 钢板 AAA222),
+  // 也可作最大张(最大 10JQKA / QQKKAA / KKKAAA), 但不能绕圈(如 KA234 不合法); 红桃百搭可代位
   {
     // 级牌进连张按原点数算(单出才抬高)
     const lv5=[C('C',3),C('D',4),C('S',5),C('H',6),C('C',7)];
@@ -118,20 +118,39 @@ const GUANDAN_TESTS = `
     const s2=[C('C',2),C('D',3),C('S',4),C('H',5),C('C',6)];
     check('掼蛋: 打2 时 23456 是顺子, 顶张 6(级牌不抬高顺子)', (lvOf(s2,2,'straight')||{}).value===6, JSON.stringify(evaluateSelection(s2,2)));
     check('掼蛋: 打2 时 34567 压得过 23456', compareBeat(lvOf([C('C',3),C('D',4),C('S',5),C('H',6),C('C',7)],2,'straight'), lvOf(s2,2,'straight')));
-    check('掼蛋: 打A 时 10JQKA 合法, A2345 仍不合法', (lvOf([C('C',10),C('D',11),C('S',12),C('H',13),C('C',14)],14,'straight')||{}).value===14 && !lvOf([C('C',14),C('D',2),C('S',3),C('H',4),C('C',5)],14,'straight'));
+    check('掼蛋: 打A 时 10JQKA 合法(顶张14), A2345 合法(顶张5, 级牌不抬高顺子)', (lvOf([C('C',10),C('D',11),C('S',12),C('H',13),C('C',14)],14,'straight')||{}).value===14 && (lvOf([C('C',14),C('D',2),C('S',3),C('H',4),C('C',5)],14,'straight')||{}).value===5);
     const sf5=[C('S',3),C('S',4),C('S',5),C('S',6),C('S',7)];
     check('掼蛋: 打5 时黑桃 34567 是同花顺炸弹', (lvOf(sf5,5,'straightflush')||{}).value===7 && !lvOf(sf5,5,'straight'));
+    check('掼蛋: 黑桃 A2345 是同花顺炸弹, 顶张 5', (lvOf([C('S',14),C('S',2),C('S',3),C('S',4),C('S',5)],7,'straightflush')||{}).value===5);
     const wild=[C('C',3),C('D',4),C('H',5),C('S',6),C('C',7)];
     check('掼蛋: 红桃百搭代位级牌槽仍成顺子(3467+红5)', evaluateSelection(wild,5).some(d=>d.type==='straight'&&d.value===7), JSON.stringify(evaluateSelection(wild,5)));
-    // 2 可进入五张单牌顺子, A 只作最大张
-    check('掼蛋: 最小顺子 23456 合法', evaluateSelection([C('C',2),C('D',3),C('S',4),C('H',5),C('C',6)],7).some(d=>d.type==='straight'&&d.value===6));
-    check('掼蛋: A2345 不是顺子(A 不作 1)', !evaluateSelection([C('C',14),C('D',2),C('S',3),C('H',4),C('C',5)],7).some(d=>d.type==='straight'));
-    check('掼蛋: 223344 不是三连对(2 不入)', !evaluateSelection([C('C',2),C('D',2),C('S',3),C('H',3),C('S',4),C('H',4)],7).some(d=>d.type==='tube'));
-    check('掼蛋: 222333 不是钢板(2 不入)', !evaluateSelection([C('C',2),C('D',2),C('H',2),C('S',3),C('C',3),C('D',3)],7).some(d=>d.type==='plate'));
-    check('掼蛋: AA2233 不是三连对(A 不作 1)', !evaluateSelection([C('C',14),C('D',14),C('S',2),C('H',2),C('S',3),C('H',3)],7).some(d=>d.type==='tube'));
+    check('掼蛋: 2345+红桃A百搭取最大顶张 6', (lvOf([C('H',14),C('C',2),C('D',3),C('S',4),C('C',5)],14,'straight')||{}).value===6);
+    // 标准连张下界与绕圈限制
+    check('掼蛋: 最小顺子 A2345 合法, 顶张 5', (lvOf([C('C',14),C('D',2),C('S',3),C('H',4),C('C',5)],7,'straight')||{}).value===5);
+    check('掼蛋: 顺子 23456 合法, 压得过 A2345', compareBeat(lvOf([C('C',2),C('D',3),C('S',4),C('H',5),C('C',6)],7,'straight'), lvOf([C('C',14),C('D',2),C('S',3),C('H',4),C('C',5)],7,'straight')));
+    check('掼蛋: KA234 绕圈顺子不合法', !lvOf([C('C',13),C('D',14),C('S',2),C('H',3),C('C',4)],7,'straight'));
+    const tA=[C('C',14),C('D',14),C('S',2),C('H',2),C('S',3),C('H',3)];
+    const t2=[C('C',2),C('D',2),C('S',3),C('H',3),C('S',4),C('H',4)];
+    const t3=[C('C',3),C('D',3),C('S',4),C('H',4),C('S',5),C('C',5)];
+    check('掼蛋: AA2233 是最小三连对, 顶张 3', (lvOf(tA,7,'tube')||{}).value===3);
+    check('掼蛋: 223344 是三连对, 顶张 4, 压得过 AA2233', compareBeat(lvOf(t2,7,'tube'), lvOf(tA,7,'tube')));
+    check('掼蛋: 打A 时 AA2233 顶张仍为 3', (lvOf(tA,14,'tube')||{}).value===3);
+    check('掼蛋: KKAA22 绕圈三连对不合法', !lvOf([C('C',13),C('D',13),C('S',14),C('H',14),C('S',2),C('H',2)],7,'tube'));
+    const pA=[C('C',14),C('D',14),C('S',14),C('C',2),C('D',2),C('S',2)];
+    const p2=[C('C',2),C('D',2),C('H',2),C('S',3),C('C',3),C('D',3)];
+    check('掼蛋: AAA222 是最小钢板, 顶张 2', (lvOf(pA,7,'plate')||{}).value===2);
+    check('掼蛋: 222333 是钢板, 顶张 3, 压得过 AAA222', compareBeat(lvOf(p2,7,'plate'), lvOf(pA,7,'plate')));
+    check('掼蛋: 打2 时 222333 顶张仍为 3', (lvOf(p2,2,'plate')||{}).value===3);
     // 级牌按原点数进连对/钢板
-    check('掼蛋: 打5 时 334455 是三连对', (lvOf([C('C',3),C('D',3),C('S',4),C('H',4),C('S',5),C('C',5)],5,'tube')||{}).value===5);
-    check('掼蛋: 打2 时 223344 仍不是三连对', !lvOf([C('C',2),C('D',2),C('S',3),C('H',3),C('S',4),C('H',4)],2,'tube'));
+    check('掼蛋: 打5 时 334455 是三连对', (lvOf(t3,5,'tube')||{}).value===5);
+    check('掼蛋: 打2 时 223344 是三连对, 顶张 4(级牌不抬高三连对)', (lvOf(t2,2,'tube')||{}).value===4);
+    check('掼蛋: 打2 时 334455 压得过 223344', compareBeat(lvOf(t3,2,'tube'), lvOf(t2,2,'tube')));
+    check('掼蛋: 红桃2百搭补齐 223344 仍是三连对, 顶张 4', (lvOf([C('H',2),C('D',2),C('S',3),C('H',3),C('S',4),C('H',4)],2,'tube')||{}).value===4);
+    check('掼蛋: AI 候选包含 A2345 / AA2233 / AAA222',
+      genMoves([C('C',14),C('D',2),C('S',3),C('H',4),C('C',5)],7).some(m=>m.length===5 && evaluateSelection(m,7).some(d=>d.type==='straight'&&d.value===5)) &&
+      genMoves(tA,7).some(m=>m.length===6 && evaluateSelection(m,7).some(d=>d.type==='tube'&&d.value===3)) &&
+      genMoves(pA,7).some(m=>m.length===6 && evaluateSelection(m,7).some(d=>d.type==='plate'&&d.value===2))
+    );
     check('掼蛋: 打5 时 444555 是钢板', (lvOf([C('C',4),C('D',4),C('S',4),C('S',5),C('D',5),C('C',5)],5,'plate')||{}).value===5);
     // 合法边界仍成立
     check('掼蛋: 最小顺子 34567 合法', evaluateSelection([C('C',3),C('D',4),C('S',5),C('H',6),C('C',7)],2).some(d=>d.type==='straight'&&d.value===7));

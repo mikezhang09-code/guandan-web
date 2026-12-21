@@ -52,22 +52,24 @@ function tryNOAK(rest,wc,level){          // n 张同点 (含百搭填充)
 function seqValue(rest,wc,g,nr){       // 连张: g=每点张数, nr=连续点数个数
   if(rest.length+wc !== g*nr) return null;
   if(rest.some(c=>c.joker)) return null;
-  // 五张单牌顺子最小 23456，三连对/钢板仍分别从 334455/333444 起；A 只能作最大张(最大 10JQKA)。
-  // 级牌只在单张/对子/三张等比大小时抬高, 进连张一律按原来的点数算(打 2 时 23456 合法, 顶张是 6);
+  // 标准掼蛋规则: A 既可作 1(最小顺子 A2345、三连对 AA2233、钢板 AAA222), 也可作最大张(最大 10JQKA / QQKKAA / KKKAAA),
+  // 但不能首尾绕圈(如 KA234 不合法)。2 可进入所有连张(23456 / 223344 / 222333)。
+  // 级牌只在单张/对子/三张等比大小时抬高, 进连张一律按原来的点数算(打 A 时 A2345 顶张 5, 打 2 时 223344 顶张 4);
   // 红桃级牌是百搭, 走 wc 填充, 当然也能代位它自己的点数。
   const cnt={}; rest.forEach(c=>cnt[c.rank]=(cnt[c.rank]||0)+1);
   let best=null;
-  const minStart=(g===1&&nr===5)?2:3;
-  for(let start=minStart; start<=15-nr; start++){
+  for(let start=1; start<=15-nr; start++){
     let ok=true, inWin=0;
     for(let i=0;i<nr;i++){
-      let h=cnt[start+i]||0;
+      const slot=start+i;
+      const r=slot===1?14:slot;
+      let h=cnt[r]||0;
       if(h>g){ok=false;break;}
       inWin+=h;
     }
     if(!ok) continue;
     if(inWin!==rest.length) continue;      // 有牌落在窗口外
-    // 百搭能把同一组牌填进多个窗口(比如 678+两张百搭 既可当 4-8 也可当 6-10),
+    // 百搭能把同一组牌填进多个窗口(比如 678+两张百搭 既可当 4-8 也可当 6-10, 2345+百搭 既可当 A2345 也可当 23456),
     // 必须取能凑到的最大顶点 —— 否则选到的是最弱的解释, 明明压得过也会被判"打不过"。
     const top=start+nr-1;
     if(best===null||top>best) best=top;
@@ -211,14 +213,14 @@ function genMoves(hand,level){
     if(t.w===0 && t.rank!==level) push([...t.cards, ...wilds.slice(0,2)]);
 
   // 连张: 顺子 / 三连对(木板) / 钢板。缺的点数用百搭顶上。
-  // 与 seqValue 同一口径: 五张单牌窗口从 2 起，三连对/钢板从 3 起，A 只作最大张，
+  // 与 seqValue 同一口径: 窗口从 1(A 作 1)起至 15-nr(A 作最大张), 不能绕圈,
   // 级牌按原点数参与(红桃级牌是百搭, 已不在 byRank 里)。
   const run=(g,nr,suit)=>{
-    const minStart=(g===1&&nr===5)?2:3;
-    for(let st=minStart; st<=15-nr; st++){
+    for(let st=1; st<=15-nr; st++){
       const sel=[]; let need=0;
       for(let i=0;i<nr;i++){
-        const r=st+i;
+        const slot=st+i;
+        const r=slot===1?14:slot;
         const cs=(byRank[r]||[]).filter(c=>!suit||c.suit===suit);
         const take=Math.min(g,cs.length);
         for(let k=0;k<take;k++) sel.push(cs[k]);

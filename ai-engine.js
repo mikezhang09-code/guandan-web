@@ -37,11 +37,10 @@ function shapeUnits(c,blocked){
   if(_unitMemo.size>300000) _unitMemo.clear();
   let best=baseUnits(c);
   const tryRun=(g,nr,lo,hi)=>{
-    const minStart=(g===1&&nr===5)?2:3;
-    for(let st=minStart; st<=15-nr; st++){                    // 与 seqValue 同口径: 顺子最小 23456, A 只作最大张
-      let ok=true; for(let i=0;i<nr;i++){ const r=st+i; const v=r===blocked?0:c[r]; if(v<lo||v>hi){ ok=false; break; } }
+    for(let st=1; st<=15-nr; st++){                    // 与 seqValue 同口径: A 可作 1(A2345/AA2233/AAA222)也可作最大张
+      let ok=true; for(let i=0;i<nr;i++){ const r=(st+i)===1?14:(st+i); const v=r===blocked?0:c[r]; if(v<lo||v>hi){ ok=false; break; } }
       if(!ok) continue;                                     // 不拆炸弹(张数 ≥4 的点数不参与连张); 手数估计里级牌不算进连张(见 aiMove: 留着单出更值)
-      const d=c.slice(); for(let i=0;i<nr;i++) d[st+i]-=g;
+      const d=c.slice(); for(let i=0;i<nr;i++){ const r=(st+i)===1?14:(st+i); d[r]-=g; }
       const u=1+shapeUnits(d,blocked); if(u<best) best=u;
     }
   };
