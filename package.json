@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "start": "node server/index.js --port ${PORT:-8080} --host 0.0.0.0",
-    "dev": "node server/index.js --port 8080 --host 0.0.0.0"
+    "build": "node --check server/index.js",
+    "start": "node server/index.js --port ${PORT:-3000} --host 0.0.0.0",
+    "dev": "node server/index.js --port ${PORT:-3000} --host 0.0.0.0"
   }
 }

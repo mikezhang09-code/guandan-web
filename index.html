@@ -78,22 +78,23 @@
     cloudrun: 'guandan-web-97273250996.us-central1.run.app'
   };
   function currentBackend() {
-    var h = location.host || '';
     var saved = localStorage.getItem(BACKEND_KEY);
     if (saved && ONLINE_HOSTS[saved]) return saved;
-    if (/\.run\.app$/i.test(h)) return 'cloudrun';
-    return 'instabox';
+    return null;
   }
   function syncOnlineLinks() {
     var h = location.host || '';
-    var backend = currentBackend();
+    var isAiStudio = /(^|\.)ai\.studio$/i.test(h);
+    var isStatic = !h || /(^|\.)github\.io$/i.test(h);
+    var saved = currentBackend();
+    var backend = saved || (/\.run\.app$/i.test(h) ? 'cloudrun' : 'instabox');
     var targetHost = ONLINE_HOSTS[backend];
     document.querySelectorAll('button[data-backend]').forEach(function (b) {
-      b.classList.toggle('active', b.dataset.backend === backend);
+      b.classList.toggle('active', !isAiStudio && b.dataset.backend === (saved || (isStatic ? backend : '')));
     });
     document.querySelectorAll('a[data-online]').forEach(function (a) {
       var game = a.getAttribute('data-online');
-      var useSameOrigin = h && !/(^|\.)github\.io$/i.test(h) && h === targetHost;
+      var useSameOrigin = isAiStudio || (!isStatic && (!saved || h === targetHost));
       a.href = useSameOrigin
         ? ('online/' + game + '.html')
         : ('online/' + game + '.html?host=' + encodeURIComponent(targetHost));

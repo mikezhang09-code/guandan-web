@@ -18,7 +18,7 @@ const MIME = {
 };
 
 function parseArgs(argv) {
-    const o = { port: 8080, host: '0.0.0.0' };
+    const o = { port: Number(process.env.PORT) || 3000, host: '0.0.0.0' };
     for (let i = 2; i < argv.length; i++) {
         if (argv[i] === '--port') o.port = Number(argv[++i]);
         else if (argv[i] === '--host') o.host = argv[++i];
