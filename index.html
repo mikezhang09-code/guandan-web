@@ -58,23 +58,54 @@
       <button class="segBtn" id="resetSj" type="button">升级重新开始</button>
     </div>
     <div style="margin-top:10px; display:flex; gap:8px; justify-content:center; flex-wrap:wrap">
-      <a class="gd-online-link" data-online="guandan" href="online/guandan.html" title="多人对战：联机服务跑在 InstaBox，免费档闲置 30 分钟会自动暂停，点进去会自动唤醒">⚔ 掼蛋联机对战</a>
-      <a class="gd-online-link" data-online="shengji" href="online/shengji.html" title="升级多人对战：联机服务跑在 InstaBox，免费档闲置 30 分钟会自动暂停，点进去会自动唤醒">⚔ 升级联机对战</a>
+      <a class="gd-online-link" data-online="guandan" href="online/guandan.html" title="多人对战">⚔ 掼蛋联机对战</a>
+      <a class="gd-online-link" data-online="shengji" href="online/shengji.html" title="升级多人对战">⚔ 升级联机对战</a>
+    </div>
+    <div style="margin-top:8px; display:flex; gap:6px; justify-content:center; align-items:center; flex-wrap:wrap; font-size:11.5px; color:var(--sub)">
+      <span>联机节点：</span>
+      <button class="segBtn" data-backend="instabox" type="button">InstaBox</button>
+      <button class="segBtn" data-backend="cloudrun" type="button">Cloud Run</button>
     </div>
   </div>
 </div>
 <script>
   var MUTE_KEY = 'game_sound_muted';
-  /* 联机入口: 本地/局域网/InstaBox 上用相对路径(同源); GitHub Pages 这类静态托管上没有 /ws,
-     直接跳到 InstaBox 公网地址, 免得进了页面才发现连不上。 */
-  var ONLINE_HOST = '8081-agrf4u6h4dkcofu3a2x3lv3nuu.instabox.tech';
-  (function () {
+  var BACKEND_KEY = 'online_backend_v1';
+  /* 联机节点: GitHub Pages 等静态托管上通过 ?host= 指定后端 WebSocket 服务,
+     静态页面仍走 GitHub Pages 免费流量, 只有 /ws 信令连到对应后端。 */
+  var ONLINE_HOSTS = {
+    instabox: '8081-agrf4u6h4dkcofu3a2x3lv3nuu.instabox.tech',
+    cloudrun: 'guandan-web-97273250996.us-central1.run.app'
+  };
+  function currentBackend() {
     var h = location.host || '';
-    if (h && !/(^|\.)github\.io$/i.test(h)) return;   // 与 online/net.js 的 serverHost 同口径
-    document.querySelectorAll('a[data-online]').forEach(function (a) {
-      a.href = 'https://' + ONLINE_HOST + '/online/' + a.getAttribute('data-online') + '.html';
+    var saved = localStorage.getItem(BACKEND_KEY);
+    if (saved && ONLINE_HOSTS[saved]) return saved;
+    if (/\.run\.app$/i.test(h)) return 'cloudrun';
+    return 'instabox';
+  }
+  function syncOnlineLinks() {
+    var h = location.host || '';
+    var backend = currentBackend();
+    var targetHost = ONLINE_HOSTS[backend];
+    document.querySelectorAll('button[data-backend]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.backend === backend);
     });
-  })();
+    document.querySelectorAll('a[data-online]').forEach(function (a) {
+      var game = a.getAttribute('data-online');
+      var useSameOrigin = h && !/(^|\.)github\.io$/i.test(h) && h === targetHost;
+      a.href = useSameOrigin
+        ? ('online/' + game + '.html')
+        : ('online/' + game + '.html?host=' + encodeURIComponent(targetHost));
+    });
+  }
+  document.querySelectorAll('button[data-backend]').forEach(function (b) {
+    b.onclick = function () {
+      localStorage.setItem(BACKEND_KEY, b.dataset.backend);
+      syncOnlineLinks();
+    };
+  });
+  syncOnlineLinks();
   function isMuted(){ return localStorage.getItem(MUTE_KEY) === 'true'; }
   function syncMuteUI(){
     var btn = document.getElementById('sound-toggle');
@@ -89,13 +120,13 @@
 
   function syncThemeUI(){
     var dir = Theme.get();
-    document.querySelectorAll('.segBtn').forEach(function(b){ b.classList.toggle('active', b.dataset.dir === dir); });
+    document.querySelectorAll('.cg-theme-switch .segBtn').forEach(function(b){ b.classList.toggle('active', b.dataset.dir === dir); });
     var isA = dir === 'A';
     document.getElementById('kicker').textContent = isA ? '两副牌 · 4 人对战' : 'CARD TABLE';
     document.getElementById('homesub').textContent = isA ? '纯本地 · 无需联网 · 一人对三 AI' : '';
     document.getElementById('homesub').style.display = isA ? 'block' : 'none';
   }
-  document.querySelectorAll('.segBtn').forEach(function(b){
+  document.querySelectorAll('.cg-theme-switch .segBtn').forEach(function(b){
     b.onclick = function(){ Theme.set(b.dataset.dir); syncThemeUI(); };
   });
   syncThemeUI();

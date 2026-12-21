@@ -25,7 +25,7 @@
     if (!h || /(^|\.)github\.io$/i.test(h)) return ONLINE_HOST;
     return h;
   }
-  function isSecure() { return location.protocol === 'https:' || /(^|\.)instabox\.tech$/i.test(serverHost()); }
+  function isSecure() { return location.protocol === 'https:' || /(^|\.)(instabox\.tech|run\.app)$/i.test(serverHost()); }
 
   /* opt: { game, sessionKey, nameKey, onMessage(m), onStatus(live, text), onSessionLost(reason), toast(text, kind) } */
   function create(opt) {
