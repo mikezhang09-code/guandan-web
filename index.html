@@ -65,6 +65,7 @@
     </div>
     <div style="margin-top:8px; display:flex; gap:6px; justify-content:center; align-items:center; flex-wrap:wrap; font-size:11.5px; color:var(--sub)">
       <span>联机节点：</span>
+      <button class="segBtn" data-backend="self" type="button">当前服务</button>
       <button class="segBtn" data-backend="instabox" type="button">InstaBox</button>
       <button class="segBtn" data-backend="cloudrun" type="button">Cloud Run</button>
     </div>
@@ -74,7 +75,9 @@
   var MUTE_KEY = 'game_sound_muted';
   var BACKEND_KEY = 'online_backend_v1';
   /* 联机节点: GitHub Pages 等静态托管上通过 ?host= 指定后端 WebSocket 服务,
-     静态页面仍走 GitHub Pages 免费流量, 只有 /ws 信令连到对应后端。 */
+     静态页面仍走 GitHub Pages 免费流量, 只有 /ws 信令连到对应后端。
+     在自带服务的站点(如 AI Studio / 本地 / 云端实例)上默认使用「当前服务」(同源 /ws),
+     同时仍允许手动切换到 InstaBox 或 Cloud Run。 */
   var ONLINE_HOSTS = {
     instabox: '8081-agrf4u6h4dkcofu3a2x3lv3nuu.instabox.tech',
     cloudrun: 'guandan-web-97273250996.us-central1.run.app'
@@ -86,17 +89,18 @@
   }
   function syncOnlineLinks() {
     var h = location.host || '';
-    var isAiStudio = /(^|\.)ai\.studio$/i.test(h);
     var isStatic = !h || /(^|\.)github\.io$/i.test(h);
     var saved = currentBackend();
-    var backend = saved || (/\.run\.app$/i.test(h) ? 'cloudrun' : 'instabox');
-    var targetHost = ONLINE_HOSTS[backend];
+    var selfBtn = document.querySelector('button[data-backend="self"]');
+    if (selfBtn) selfBtn.style.display = isStatic ? 'none' : '';
+    var active = saved || (isStatic ? 'instabox' : 'self');
     document.querySelectorAll('button[data-backend]').forEach(function (b) {
-      b.classList.toggle('active', !isAiStudio && b.dataset.backend === (saved || (isStatic ? backend : '')));
+      b.classList.toggle('active', b.dataset.backend === active);
     });
     document.querySelectorAll('a[data-online]').forEach(function (a) {
       var game = a.getAttribute('data-online');
-      var useSameOrigin = isAiStudio || (!isStatic && (!saved || h === targetHost));
+      var targetHost = ONLINE_HOSTS[active];
+      var useSameOrigin = !isStatic && (active === 'self' || h === targetHost);
       a.href = useSameOrigin
         ? ('online/' + game + '.html')
         : ('online/' + game + '.html?host=' + encodeURIComponent(targetHost));
@@ -104,7 +108,8 @@
   }
   document.querySelectorAll('button[data-backend]').forEach(function (b) {
     b.onclick = function () {
-      localStorage.setItem(BACKEND_KEY, b.dataset.backend);
+      if (b.dataset.backend === 'self') localStorage.removeItem(BACKEND_KEY);
+      else localStorage.setItem(BACKEND_KEY, b.dataset.backend);
       syncOnlineLinks();
     };
   });
