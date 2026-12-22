@@ -6,3 +6,6 @@ design_handoff_card_games
 deploy
 tools
 *.md
+
+# google-github-actions/auth writes its credentials file into the workspace; never upload or bake it in
+gha-creds-*.json
