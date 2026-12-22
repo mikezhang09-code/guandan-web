@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: cloudrun-deploy
@@ -16,36 +17,19 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      # GitHub rejects `secrets` in a job-level `if` (the whole workflow then fails to start),
-      # so check for the key in a step and gate the rest on its output.
-      - name: Check for Google Cloud credentials
-        id: creds
-        env:
-          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
-        run: |
-          if [ -n "$GCP_SA_KEY" ]; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::GCP_SA_KEY secret is not set; skipping the Cloud Run deploy."
-          fi
-
       - name: Check out repository
-        if: steps.creds.outputs.ok == 'true'
         uses: actions/checkout@v4
 
       - name: Authenticate to Google Cloud
-        if: steps.creds.outputs.ok == 'true'
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          workload_identity_provider: projects/97273250996/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+          service_account: github-cloudrun-deployer@project-10408ebb-e4f8-4534-a1d.iam.gserviceaccount.com
 
       - name: Set up Cloud SDK
-        if: steps.creds.outputs.ok == 'true'
         uses: google-github-actions/setup-gcloud@v2
 
       - name: Deploy to Cloud Run
-        if: steps.creds.outputs.ok == 'true'
         run: |
           gcloud run deploy guandan-web \
             --source . \
