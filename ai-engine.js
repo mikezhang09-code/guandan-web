@@ -67,6 +67,8 @@ function aiMove(idx, P){
   const jokerKicker=c=>c.desc.type==='fullhouse' && c.cards.some(x=>x.joker);
   const beats=cand.filter(c=>compareBeat(c.desc,req) && (!jokerKicker(c) || c.cards.length===hand.length));
   const goOut=p=>p.filter(c=>c.cards.length===hand.length).sort((a,b)=>a.desc.value-b.desc.value)[0];
+  // 一手能走完就走, 炸弹也算: 手里只剩 88888 时, 普通牌池里没有它, 以前会先出 888 再单出两张 8
+  const finish=goOut(beats); if(finish) return finish;
   const mate=players[(idx+2)%4];
   const opps=players.filter(q=>!q.finished&&team(q.idx)!==team(idx));
   const oppMin=opps.length?Math.min(...opps.map(q=>q.hand.length)):99;

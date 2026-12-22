@@ -14,8 +14,9 @@ function sourceFrom(ref) {
   return fs.readFileSync('guandan.html', 'utf8');
 }
 
-function gameScript(html) {
-  html = inlineRules(html);
+function gameScript(html, ref) {
+  html = inlineRules(html, ref === 'HEAD'
+    ? name => cp.execFileSync('git', ['show', 'HEAD:' + name], {encoding: 'utf8'}) : undefined);
   const blocks = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)]
     .map(match => match[1])
     .filter(block => block.includes('function newGame'));
@@ -149,7 +150,7 @@ const driver = `
 
 function runOne(ref, seed) {
   const context = makeContext(seed);
-  new vm.Script(`${gameScript(sourceFrom(ref))}\n${driver}`, {filename: `guandan-${ref}.html`}).runInContext(context);
+  new vm.Script(`${gameScript(sourceFrom(ref), ref)}\n${driver}`, {filename: `guandan-${ref}.html`}).runInContext(context);
   return context.__result;
 }
 

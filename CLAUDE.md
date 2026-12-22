@@ -31,7 +31,7 @@ node tools/simulate_shengji.js 300
   swapped; it prints win rate / level swing with a 95% interval and a verdict. It pulls the base AI's entry
   functions (`aiMove`; `aiLead`/`aiFollow`/`buryPicks`) plus any reachable helper that differs, renames
   them `*Old`, and keeps rule functions (its `RULES` list) on the new version. Add new pure rule helpers
-  to `RULES`. Self-vs-self gives exactly 50% / 0. Several "obviously good" heuristics measured negative
+  to `RULES`. Self-vs-self gives exactly 50% / 0. Guandan's `aiMove` lives in `ai-engine.js` (and the rules in `rules.js`); `tools/rules_inline.js` inlines them, and each version must get its *own* copy (`inlineRules(html, read)`), otherwise the base version silently runs the working-tree AI and every comparison reads 50%. Several "obviously good" heuristics measured negative
   this way, so don't ship AI tweaks on intuition alone.
 - Shengji's knobs are `const AI_PARAMS_S = {...};` (read via `aiParamsS`, which callers/tuner swap per seat);
   `node tools/tune_ai.js shengji` tunes them. Weight tuning alone found nothing beyond noise. What helped: trump

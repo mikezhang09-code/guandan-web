@@ -46,8 +46,8 @@ const GAMES = {
 };
 
 /* ---------- 源码处理 ---------- */
-function gameScript(html, label) {
-    html = inlineRules(html);
+function gameScript(html, label, read) {
+    html = inlineRules(html, read);
     const blocks = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)]
         .map(m => m[1]).filter(b => b.includes('function newGame'));
     if (blocks.length !== 1) throw new Error(`找不到 ${label} 的内联游戏脚本`);
@@ -337,8 +337,9 @@ function main(argv) {
     const sources = {};
     for (const g of games) {
         const cfg = GAMES[g];
-        const newSrc = gameScript(fs.readFileSync(path.join(newDir, cfg.file), 'utf8'), g);
-        const baseSrc = gameScript(readSource(o.base, cfg.file, root), g);
+        const newSrc = gameScript(fs.readFileSync(path.join(newDir, cfg.file), 'utf8'), g,
+            name => fs.readFileSync(path.join(newDir, name), 'utf8'));
+        const baseSrc = gameScript(readSource(o.base, cfg.file, root), g, name => readSource(o.base, name, root));
         const baseFns = topLevelFunctions(baseSrc), newFns = topLevelFunctions(newSrc);
         for (const e of cfg.entries) {
             if (!baseFns[e]) throw new Error(`基准版本 ${o.base} 的 ${cfg.file} 里没有 ${e}()`);

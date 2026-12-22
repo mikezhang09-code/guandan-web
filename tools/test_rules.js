@@ -108,6 +108,23 @@ const GUANDAN_TESTS = `
     const mv=aiMove(0);
     check('掼蛋: AI 用同花顺压 5 炸', mv && mv.desc.type==='straightflush', mv?mv.desc.type:'pass');
   }
+  // 手里只剩一个炸弹时整手打出走人(真实牌局: 打 3, 对家剩 88888, 曾先出 888 再单出两张 8)
+  {
+    currentLevel=3; passed.clear(); finishedOrder=[];
+    players=[0,1,2,3].map(i=>({idx:i,hand:[],finished:false,lastShown:null}));
+    const five=[C('S',8),C('H',8),C('H',8),C('C',8),C('D',8)];
+    players[0].hand=five.slice();
+    players[1].hand=[C('C',9),C('C',10),C('C',11)];
+    players[2].hand=[C('D',9),C('D',10)];
+    players[3].hand=[C('C',4),C('C',5),C('C',6)];
+    lastPlay=null;
+    const lead=aiMove(0);
+    check('掼蛋: 只剩 88888 时领出整个炸弹', lead && lead.cards.length===5 && lead.desc.category==='bomb', lead?names(lead.cards):'pass');
+    // 跟牌: 对手出了 4 炸, 用 88888 走人而不是 8888 留一张
+    lastPlay={player:1,desc:{category:'bomb',type:'bomb',len:4,value:5,strength:405},cards:[C('S',5),C('H',5),C('D',5),C('C',5)]};
+    const follow=aiMove(0);
+    check('掼蛋: 压 4 炸时用 88888 走人而不是 8888', follow && follow.cards.length===5, follow?names(follow.cards):'pass');
+  }
   // 标准竞技规则边界: A 可作 1(最小顺子 A2345 / 三连对 AA2233 / 钢板 AAA222),
   // 也可作最大张(最大 10JQKA / QQKKAA / KKKAAA), 但不能绕圈(如 KA234 不合法); 红桃百搭可代位
   {
