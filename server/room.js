@@ -21,6 +21,7 @@ function newToken() {
 const DEFAULT_PACE = { ai: 900, trick: 1300, tribute: 2500, grace: 15000 };
 const STALE_SEAT_MS = 60 * 1000;          // 等待室里离线超过这么久的座位可以让给新人
 const ROOM_IDLE_MS = 30 * 60 * 1000;      // 全员离线这么久后回收房间
+const RECORDS_MAX = 20;                   // 每个房间保留最近这么多局, 给牌局回看(一局约 10KB)
 const NAME_MAX = 12;
 
 /* 昵称来自客户端, 只信任"短的纯文本" */
@@ -44,6 +45,7 @@ class Room {
         this.confirmed = new Set();               // 升级抢主窗口: 已点"看好了"的座位
         this._declSig = '';
         this.lastRecord = null;                   // 最近打完的一局(回看 / 下载)
+        this.records = [];                        // 本房间打完的牌局, 新的在前, 最多 RECORDS_MAX 局(牌局回看的「本房间」)
         this._recorded = false;
         this.ai = opt.ai || new AIHost();
         this.send = opt.send || (() => {});       // (seat, msg) => void, 由上层注入
@@ -195,6 +197,14 @@ class Room {
         return { ok: true };
     }
 
+    /* 本房间保留的牌局(都已打完), 给牌局回看列表; me 换成请求者的座位 */
+    recordList(token) {
+        const seat = this.seatOf(token);
+        if (seat < 0) return { ok: false, error: '不在房间中' };
+        this.send(seat, { type: 'records', records: this.records.map(r => ({ ...r, me: seat })) });
+        return { ok: true };
+    }
+
     _keepRecord() {
         const d = this.engine.deal;
         if (!d || d.phase !== 'over') { this._recorded = false; return; }
@@ -205,6 +215,7 @@ class Room {
             ...rec, id: `${this.game}-${this.code}-${Date.parse(rec.startedAt)}`, format: 2, endedAt: new Date().toISOString(), source: '联机',
             names: this.seats.map(s => s ? s.name : null), aiParams: this.game === 'guandan' ? this.ai.params : undefined
         };
+        if (this.lastRecord) this.records = [this.lastRecord, ...this.records.filter(r => r.id !== this.lastRecord.id)].slice(0, RECORDS_MAX);
     }
 
     pass(token) {

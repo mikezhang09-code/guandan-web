@@ -82,6 +82,8 @@ function httpGet(port, pathname) {
     c1.send({ type: 'start' }); await sleep(200);
     check('服务已开局', room.started === true);
     check('开局无错误', c1.errors().length === 0, JSON.stringify(c1.errors()));
+    c1.send({ type: 'records' }); await sleep(60);
+    check('局中要房间牌局: 有回音, 没有正在打的这局', Array.isArray(c1.last('records') && c1.last('records').records) && c1.last('records').records.length === 0);
 
     // 脱敏: 每人只收到自己座位的 state
     const states1 = c1.msgs.filter(m => m.type === 'state');

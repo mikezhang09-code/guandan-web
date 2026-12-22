@@ -1,16 +1,17 @@
 /* 对局反馈与战绩(两个游戏共用)。
    - 「⚑ 这手不对」: 把本局到目前为止的完整记录(发牌、每一步、你出牌时 AI 的建议)和当前局面导出成 JSON 文件,
      发给开发者做测试用例。不上传任何地方。
-   - 牌局历史: 每局打完自动存进本机 localStorage(最近 DEALS_MAX 局), 供 replay.html 回看和下载; 不上传任何地方。
+   - 牌局历史: 每局打完自动存进本机 localStorage(最近 DEALS_MAX 局), 供牌局回看(replay-view.js, 游戏页里的 🎞 和 replay.html)
+     查看和下载(JSON 或文字版); 不上传任何地方。
    - 「📊 战绩」: 只在本机 localStorage 里记几个累计数字。 */
 (function (root) {
   function stamp() {
     const d = new Date(), p = n => String(n).padStart(2, '0');
     return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
   }
-  function download(prefix, obj) {
-    const name = prefix + '-' + stamp() + '.json';
-    const blob = new Blob([JSON.stringify(obj, null, 1)], {type: 'application/json'});
+  function download(prefix, obj) { return saveFile(prefix + '-' + stamp() + '.json', JSON.stringify(obj, null, 1), 'application/json'); }
+  function saveFile(name, text, type) {
+    const blob = new Blob([text], {type: type + ';charset=utf-8'});
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click();
@@ -53,16 +54,31 @@
   const removeDeal = id => writeDeals(listDeals().filter(d => d.id !== id));
   const clearDeals = () => { try { localStorage.removeItem(DEALS_KEY); } catch (e) {} };
   const downloadDeal = rec => download(rec.game + '-deal', rec);
+  /* 文字版(Markdown, 由 Replay.markdown 生成), 文件名带上这局开始的时间 */
+  function downloadText(rec, text) {
+    const t = new Date(rec.startedAt), p = n => String(n).padStart(2, '0');
+    const when = isNaN(t) ? stamp() : t.getFullYear() + p(t.getMonth() + 1) + p(t.getDate()) + '-' + p(t.getHours()) + p(t.getMinutes());
+    return saveFile(rec.game + '-deal-' + when + '.md', text, 'text/markdown');
+  }
   const downloadDeals = list => download('deals-' + list.length, {format: 2, kind: 'deals', exportedAt: new Date().toISOString(), deals: list});
-  /* 结算弹窗里的两个按钮; base 是 replay.html 的相对路径前缀 */
+  /* 结算弹窗里的按钮; base 是 replay.html 的相对路径前缀(页面没加载 replay-view.js 时退回新标签页) */
   function dealActions(base) {
     return '<div class="deal-actions"><button type="button" class="ghost" onclick="GameLog.openLatest(\'' + (base || '') + '\')">🎞 回看本局</button>' +
-      '<button type="button" class="ghost" onclick="GameLog.downloadLatest()">⬇ 下载本局</button></div>';
+      '<button type="button" class="ghost" onclick="GameLog.downloadLatest(false)">⬇ JSON</button>' +
+      '<button type="button" class="ghost" onclick="GameLog.downloadLatest(true)">⬇ 文字版</button></div>';
   }
   const notReady = () => { const ui = root.CardTableUI; if (ui) ui.toast('本局记录还没准备好，稍等一下再点', 'info', 1800); };
-  function openLatest(base) { if (latest) root.open(base + 'replay.html#' + encodeURIComponent(latest.id), '_blank'); else notReady(); }
-  function downloadLatest() { if (latest) downloadDeal(latest); else notReady(); }
+  function openLatest(base) {
+    if (!latest) { notReady(); return; }
+    if (root.ReplayView) root.ReplayView.open({game: latest.game, id: latest.id, remote: root.GameLog.remote || null});
+    else root.open(base + 'replay.html#' + encodeURIComponent(latest.id), '_blank');
+  }
+  function downloadLatest(text) {
+    if (!latest) { notReady(); return; }
+    if (text && root.Replay) downloadText(latest, root.Replay.markdown(latest));
+    else downloadDeal(latest);
+  }
   const forgetLatest = () => { latest = null; };
   root.GameLog = {download, loadStats, saveStats, clearStats, pct, table,
-    listDeals, saveDeal, removeDeal, clearDeals, downloadDeal, downloadDeals, dealActions, openLatest, downloadLatest, forgetLatest};
+    listDeals, saveDeal, removeDeal, clearDeals, downloadDeal, downloadDeals, downloadText, dealActions, openLatest, downloadLatest, forgetLatest};
 })(window);

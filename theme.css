@@ -318,6 +318,20 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 [data-orient="landscape"] #controls { padding: 4px 12px 8px; gap: 6px; }
 [data-orient="landscape"] #controls button { padding: 6px 12px; font-size: 12.5px; }
 
+/* Phone widths: six 44px icons + the level chips are wider than the screen (Guandan reached
+   407px at 360-390). Keep the 44px tap height, narrow the icons and gaps, and drop the title,
+   which had already shrunk to nothing there (the table watermark names the game). Selectors
+   also cover forced landscape on a narrow viewport. */
+@media (max-width: 440px) {
+  .cg-header, [data-orient="landscape"] .cg-header { gap: 4px; padding-left: 8px; padding-right: 8px; }
+  .cg-header .cg-icon-btn, [data-orient="landscape"] .cg-header .cg-icon-btn { width: 37px; }
+  .cg-header .cg-title { flex: 1 1 0; font-size: 0; }
+  .cg-header .cg-stats { gap: 7px; }
+}
+@media (max-width: 350px) {
+  .cg-header .cg-icon-btn, [data-orient="landscape"] .cg-header .cg-icon-btn { width: 33px; }
+}
+
 @media (min-width: 700px) {
   /* width:100% is required alongside max-width+auto-margins here: .cg-table's children
      are all position:absolute (seats/piles/log), so it has no in-flow content to give it
@@ -386,5 +400,102 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 }
 
 /* 结算弹窗里的「回看本局 / 下载本局」 */
-.deal-actions { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+.deal-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
 .deal-actions button { font-size: 12.5px; padding: 8px 12px; }
+
+/* ---------- 牌局回看(replay-view.js): 游戏页里盖一层, replay.html 里占满页面 ----------
+   四家围成一桌: 自己在下、对家在上、左右是对手, 中间是这一墩各家出的牌。手牌按花色 / 点数分组, 组内叠放。 */
+.rv-wrap { font-family: var(--font-body); color: var(--ink); }
+.rv-overlay { position: fixed; inset: 0; z-index: 40; overflow-y: auto; padding: 14px 10px 24px; background: rgba(6,10,14,.8);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.rv-sheet { width: min(980px, 100%); margin: 0 auto; padding: 16px 16px 14px; border-radius: 18px; background: var(--felt);
+  border: 1px solid var(--panel-edge); box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+.rv-wrap:not(.rv-overlay) .rv-sheet { box-shadow: none; }
+.rv-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+.rv-head > div { flex: 1; min-width: 0; }
+.rv-head h2 { margin: 2px 0 0; font-family: var(--font-display); font-weight: var(--title-weight); font-size: 20px; line-height: 1.3; }
+.rv-eyebrow { margin: 0; font-size: 11px; letter-spacing: .06em; color: var(--accent); }
+.rv-meta { margin: 4px 0 0; font-size: 12.5px; color: var(--sub); }
+.rv-x { flex: 0 0 auto; width: 38px; height: 38px; padding: 0; }
+.rv-sheet button { font-size: 12.5px; padding: 8px 13px; }
+.rv-list { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 8px; }
+.rv-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-radius: 12px; background: var(--chip-bg); border: 1px solid var(--panel-edge); }
+.rv-li-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rv-li-text b { font-size: 14px; }
+.rv-li-text small { font-size: 11.5px; color: var(--sub); }
+.rv-li-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-empty { text-align: center; color: var(--sub); font-size: 13px; line-height: 1.8; padding: 28px 10px; }
+.rv-note-line { font-size: 12px; color: var(--sub); text-align: center; }
+.rv-actions, .rv-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 10px; }
+.rv-file { position: relative; display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 700; padding: 8px 13px; border-radius: var(--btn-radius);
+  border: 1px solid var(--panel-edge); background: rgba(255,255,255,.06); cursor: pointer; }
+.rv-file:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.rv-file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.rv-status { min-height: 18px; margin: 8px 0 0; text-align: center; font-size: 12.5px; color: var(--accent); }
+.rv-status.warn { color: #ffb9af; }
+
+.rv-controls { display: flex; align-items: center; gap: 6px; }
+.rv-controls button { min-width: 42px; min-height: 40px; padding: 6px 8px; }
+.rv-step { flex: 1; min-width: 0; text-align: center; display: flex; flex-direction: column; gap: 2px; }
+.rv-step b { font-size: 14px; line-height: 1.45; }
+.rv-step span { font-size: 11.5px; color: var(--sub); }
+.rv-slider { width: 100%; margin: 8px 0 4px; accent-color: var(--accent); }
+
+.rv-table { display: grid; gap: 8px; margin-top: 6px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-areas: "top top top" "left mid right" "bottom bottom bottom"; }
+.rv-seat { min-width: 0; padding: 7px 9px 9px; border-radius: 12px; background: var(--chip-bg); border: 1px solid transparent; }
+.rv-seat.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.rv-seat.rv-top { grid-area: top; justify-self: center; width: min(100%, 620px); }
+.rv-seat.rv-bottom { grid-area: bottom; justify-self: center; width: min(100%, 620px); }
+.rv-seat.rv-left { grid-area: left; } .rv-seat.rv-right { grid-area: right; }
+.rv-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; font-size: 13px; }
+.rv-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.rv-rel { font-size: 11px; color: var(--sub); }
+.rv-tag { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 9px; color: var(--accent); border: 1px solid var(--accent); }
+.rv-cnt { margin-left: auto; font-size: 11px; color: var(--sub); }
+.rv-hand { display: flex; flex-wrap: wrap; gap: 5px 8px; margin-top: 6px; min-height: 43px; }
+.rv-grp { display: inline-flex; padding-left: 10px; }
+.rv-grp .card { margin-left: -10px; }
+.rv-done { align-self: center; font-size: 12px; color: var(--sub); }
+.rv-mid { grid-area: mid; position: relative; min-height: 190px; border-radius: 14px; border: 1px dashed var(--panel-edge);
+  display: grid; grid-template-columns: 1fr auto 1fr; grid-template-rows: auto 1fr auto; gap: 6px; padding: 8px;
+  grid-template-areas: "top top top" "left center right" "bottom bottom bottom"; align-items: center; justify-items: center; }
+.rv-pile { display: inline-flex; flex-wrap: wrap; justify-content: center; padding-left: 11px; min-height: 0; max-width: 100%; }
+.rv-pile:empty { padding: 0; }
+.rv-pile .card { margin-left: -11px; width: 34px; height: 49px; }
+.rv-pile.rv-top { grid-area: top; } .rv-pile.rv-bottom { grid-area: bottom; }
+.rv-pile.rv-left { grid-area: left; justify-self: start; } .rv-pile.rv-right { grid-area: right; justify-self: end; }
+.rv-pile.on .card { box-shadow: 0 0 0 2px var(--accent), 0 4px 10px rgba(0,0,0,.45); }
+.rv-pile.won::after { content: "赢"; align-self: center; margin-left: 4px; font-size: 11px; font-weight: 700; color: var(--turn-ink); background: var(--accent); border-radius: 8px; padding: 1px 6px; }
+.rv-pass { font-size: 12px; color: var(--sub); padding: 3px 8px; border-radius: 8px; background: rgba(0,0,0,.25); margin-left: -12px; }
+.rv-center { grid-area: center; text-align: center; font-size: 13px; font-weight: 700; color: var(--sub); display: flex; flex-direction: column; gap: 2px; }
+.rv-center small { font-size: 11.5px; color: var(--accent); }
+.rv-ai { min-height: 20px; margin-top: 8px; text-align: center; font-size: 12.5px; color: var(--sub); }
+.rv-ai.diff { color: var(--accent); font-weight: 700; }
+.rv-note { width: 100%; margin-top: 10px; font-family: var(--font-body); font-size: 13.5px; padding: 9px 11px; color: var(--ink);
+  background: var(--chip-bg); border: 1px solid var(--panel-edge); border-radius: 10px; }
+.rv-log { margin-top: 10px; border-radius: 12px; background: var(--chip-bg); border: 1px solid var(--panel-edge); }
+.rv-log summary { cursor: pointer; padding: 9px 12px; font-size: 13px; font-weight: 700; }
+.rv-log-body { max-height: 340px; overflow-y: auto; padding: 0 8px 8px; }
+.rv-log-head { margin: 8px 4px 3px; font-size: 11.5px; color: var(--accent); font-weight: 700; }
+.rv-sheet .rv-log-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; text-align: left; padding: 4px 6px; border-radius: 8px;
+  background: transparent; color: var(--ink); box-shadow: none; font-weight: 500; font-size: 12.5px; }
+.rv-log-line b { min-width: 5.5em; font-weight: 700; }
+.rv-log-line i { font-style: normal; color: var(--sub); font-size: 11.5px; }
+.rv-log-line .card { width: 24px; height: 31px; font-size: 11px; padding: 2px 0 0 3px; margin-right: -7px; }
+.rv-log-line .card .r { font-size: 11px; } .rv-log-line .card .s { font-size: 10px; }
+.rv-log-line .card:last-of-type { margin-right: 2px; }
+.rv-log-line .card.wild::after, .rv-log-line .card.pt::after { display: none; }
+.rv-log-line.diff b::after { content: " ≠电脑"; font-size: 10.5px; color: var(--accent); }
+.rv-log-line.warn { color: #ffb9af; }
+.rv-log-line.on { background: var(--accent-soft); outline: 1px solid var(--accent); }
+.rv-log-line:hover { background: rgba(255,255,255,.06); }
+@media (max-width: 640px) {
+  .rv-overlay { padding: 6px 4px 18px; }
+  .rv-sheet { padding: 12px 10px; border-radius: 14px; }
+  .rv-table { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "top top" "left right" "mid mid" "bottom bottom"; }
+  .rv-mid { min-height: 150px; }
+  .rv-grp { padding-left: 12px; } .rv-grp .card { margin-left: -12px; }
+  .rv-controls button { min-width: 38px; }
+}

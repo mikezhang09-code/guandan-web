@@ -8,197 +8,29 @@
 <script src="theme.js"></script>
 <link rel="stylesheet" href="theme.css">
 <style>
-  #replay { width:min(1080px,100%); margin:0 auto; padding:10px 14px 24px; }
-  .rp-head { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  html, body { height:auto; min-height:100vh; min-height:100svh; }   /* 回看页比一屏长, 牌桌底色要铺满整页 */
+  #replay { width:min(1010px,100%); margin:0 auto; padding:10px 8px 24px; }
+  .rp-head { display:flex; align-items:center; gap:10px; margin:0 6px 8px; }
   .rp-head h1 { flex:1; margin:0; font-family:var(--font-display); font-size:20px; }
-  .rp-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
-  .rp-row button, .rp-row label.file { font-size:12.5px; padding:9px 13px; }
-  .rp-row label.file { border:1px solid var(--panel-edge); border-radius:var(--btn-radius); cursor:pointer; font-weight:700; }
-  .rp-row label.file:focus-within { outline:2px solid var(--accent); }
-  .rp-row input[type=file] { position:absolute; opacity:0; width:1px; height:1px; }
-  select, #note { width:100%; box-sizing:border-box; font-family:var(--font-body); font-size:14px; padding:10px; color:var(--ink); background:var(--chip-bg); border:1px solid var(--panel-edge); border-radius:10px; }
-  select option { color:#222; background:#fff; }
-  .rp-empty { color:var(--sub); text-align:center; font-size:13px; line-height:1.8; padding:40px 10px; }
-  #caption { min-height:44px; margin:8px 0; padding:9px 12px; border-radius:10px; background:var(--panel); border:1px solid var(--panel-edge); font-size:14px; line-height:1.6; user-select:text; }
-  #caption .meta { color:var(--sub); font-size:11.5px; }
-  #caption .diff { color:var(--accent); font-weight:700; }
-  #seats { display:grid; grid-template-columns:1fr; gap:8px; }
-  @media (min-width:760px) { #seats { grid-template-columns:1fr 1fr; } }
-  .rp-seat { background:var(--chip-bg); border:1px solid transparent; border-radius:12px; padding:6px 10px; min-width:0; }
-  .rp-seat.on { border-color:var(--accent); }
-  .rp-name { display:flex; gap:8px; align-items:baseline; font-size:13px; font-weight:700; }
-  .rp-name span { color:var(--sub); font-size:11px; font-weight:500; }
-  .rp-cards { display:flex; flex-wrap:wrap; gap:3px; margin-top:6px; }
-  .rp-c { display:inline-block; min-width:25px; padding:3px 3px; text-align:center; border-radius:4px; background:var(--card-face); color:var(--card-black); font-family:var(--font-rank); font-size:12px; font-weight:700; line-height:1.25; white-space:nowrap; }
-  .rp-c.red { color:var(--card-red); }
-  .rp-c.key { background:var(--trump-face); box-shadow:inset 0 0 0 1px var(--trump-edge); }
-  .rp-played { display:flex; flex-wrap:wrap; align-items:center; gap:3px; min-height:26px; margin-top:5px; padding-top:5px; border-top:1px dashed var(--panel-edge); font-size:12px; color:var(--sub); }
-  .rp-played .rp-c { font-size:14px; padding:4px 5px; }
-  #bar { position:sticky; bottom:0; margin-top:10px; padding:8px 10px; border-radius:12px; background:var(--felt); border:1px solid var(--panel-edge); }
-  #slider { width:100%; accent-color:var(--accent); }
-  #bar .rp-row { justify-content:center; margin:4px 0 0; }
-  #bar button { min-width:46px; min-height:40px; }
 </style>
 </head>
 <body>
 <div id="board">
   <div id="replay">
     <div class="rp-head"><a class="cg-icon-btn" href="index.html" aria-label="返回主页">‹</a><h1>牌局回看</h1></div>
-    <select id="pick" aria-label="选择牌局"></select>
-    <div id="empty" class="rp-empty">这台设备上还没有打完的牌局。<br>单机或联机打完一局后会自动存到这里，也可以打开之前下载的文件。</div>
-    <div id="viewer" hidden>
-      <div id="caption" aria-live="polite"></div>
-      <div id="seats"></div>
-      <div class="rp-row"><input id="note" maxlength="300" placeholder="这一步的备注，例如：电脑这里不该拆对子（会存进下载的文件）" aria-label="这一步的备注"></div>
-      <div class="rp-row"><button id="dl" type="button">⬇ 下载本局</button><button id="del" type="button" class="ghost">删除本局</button></div>
-      <div id="bar">
-        <input id="slider" type="range" min="0" value="0" aria-label="进度">
-        <div class="rp-row">
-          <button id="first" type="button" class="ghost" aria-label="回到开头">⏮</button>
-          <button id="prev" type="button" class="ghost" aria-label="上一步">◀</button>
-          <button id="play" type="button">播放</button>
-          <button id="next" type="button" class="ghost" aria-label="下一步">▶</button>
-          <button id="nextDiff" type="button" class="ghost">下一处分歧</button>
-        </div>
-      </div>
-    </div>
-    <div class="rp-row">
-      <button id="dlAll" type="button">⬇ 下载全部</button>
-      <label class="file">📂 打开文件<input id="file" type="file" accept=".json,application/json"></label>
-      <button id="clear" type="button" class="ghost">清空记录</button>
-    </div>
-    <div class="cg-toast" id="toast"></div>
+    <div id="view"></div>
   </div>
 </div>
-<script src="game-ui.js"></script>
 <script src="gamelog.js"></script>
 <script src="replay.js"></script>
+<script src="replay-view.js"></script>
 <script>
+/* 两个游戏的牌局都在这里; 游戏页里的 🎞 只列本游戏的。地址里的 #id 直接打开那一局(旧版「回看本局」的新标签页链接) */
 (function () {
   'use strict';
-  var $ = function (id) { return document.getElementById(id); };
-  var toast = function (t, k) { CardTableUI.toast(t, k || 'info', 2600); };
-  var stored = [], opened = [], rec = null, frames = [], at = 0, timer = null;
-
-  function deals() { return opened.concat(stored); }
-  function label(d) {
-    var t = new Date(d.startedAt), p = function (n) { return String(n).padStart(2, '0'); };
-    var when = isNaN(t) ? '时间不详' : (t.getMonth() + 1) + '-' + t.getDate() + ' ' + p(t.getHours()) + ':' + p(t.getMinutes());
-    var res = '未打完', mine = (d.me || 0) % 2;
-    if (d.result && d.game === 'guandan' && d.result.order) res = (d.result.order[0] % 2 === mine ? '你方' : '对方') + '头游，升 ' + d.result.gain + ' 级';
-    else if (d.result) res = '闲家 ' + d.result.defPoints + ' 分，' + (d.result.who % 2 === mine ? '你方' : '对方') + '胜';
-    return when + ' · ' + (d.game === 'guandan' ? '掼蛋' : '升级') + (d.source ? '·' + d.source : '') + ' · 打 ' + Replay.rankText(d.level) + ' · ' + res + (d.notes && Object.keys(d.notes).length ? ' · 有备注' : '');
-  }
-  function refresh(id) {
-    stored = GameLog.listDeals().filter(function (d) { return Replay.normalize(d).length; });
-    var list = deals(), pick = $('pick');
-    pick.textContent = '';
-    list.forEach(function (d, i) { var o = document.createElement('option'); o.value = i; o.textContent = (i < opened.length ? '📂 ' : '') + label(d); pick.appendChild(o); });
-    pick.hidden = !list.length; $('empty').hidden = !!list.length; $('viewer').hidden = !list.length;
-    $('dlAll').disabled = $('clear').disabled = !stored.length;
-    if (!list.length) { stop(); rec = null; return; }
-    var i = Math.max(0, list.findIndex(function (d) { return d.id === id; }));
-    pick.value = i; load(list[i]);
-  }
-  function nameOf(s) {
-    var n = (rec.names && rec.names[s]) || ['你', '右家', '对家', '左家'][(s - (rec.me || 0) + 4) % 4];
-    return s === (rec.me || 0) && n !== '你' ? n + '（你）' : n;
-  }
-  function load(d) {
-    stop(); rec = d; at = 0;
-    try { frames = Replay.build(d, nameOf); }
-    catch (e) { frames = []; $('viewer').hidden = true; toast('这局记录打不开：' + e.message, 'warn'); return; }
-    $('viewer').hidden = false;
-    $('slider').max = frames.length - 1;
-    $('nextDiff').disabled = !frames.some(function (f) { return f.diff; });
-    show(0);
-  }
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
-  function card(s) {
-    var c = Replay.parse(s), red = c.joker ? c.joker === 'B' : c.suit === 'H' || c.suit === 'D';
-    var key = rec.game === 'shengji' ? Replay.isTrump(c, rec) : c.rank === rec.level;
-    return el('span', 'rp-c' + (red ? ' red' : '') + (key ? ' key' : ''), Replay.cardText(s));
-  }
-  function show(i) {
-    at = Math.max(0, Math.min(frames.length - 1, i));
-    var f = frames[at], cap = $('caption'), box = $('seats'), me = rec.me || 0;
-    $('slider').value = at;
-    cap.textContent = '';
-    cap.appendChild(el('div', 'meta', '第 ' + at + ' / ' + (frames.length - 1) + ' 步' + (f.trick ? ' · 第 ' + f.trick + ' 墩' : '')
-      + (f.points !== null ? ' · 闲家 ' + f.points + ' 分' : '') + (rec.reportNote ? ' · 反馈：' + rec.reportNote : '')));
-    cap.appendChild(el('div', '', f.text));
-    if (f.ai) cap.appendChild(el('div', f.diff ? 'diff' : 'meta', f.diff ? '电脑在这里会出：' + f.ai : '和电脑的选择一样'));
-    box.textContent = '';
-    [2, 3, 1, 0].forEach(function (k) {                // 对家、左家、右家、自己
-      var s = (me + k) % 4, seat = el('div', 'rp-seat' + (s === f.seat ? ' on' : '')), name = el('div', 'rp-name', nameOf(s));
-      name.appendChild(el('span', '', (k === 2 ? '队友 · ' : '') + (rec.game === 'shengji' && s === rec.declarerSeat ? '庄家 · ' : '') + '剩 ' + f.hands[s].length + ' 张'));
-      seat.appendChild(name);
-      var hand = el('div', 'rp-cards'); f.hands[s].forEach(function (c) { hand.appendChild(card(c)); }); seat.appendChild(hand);
-      var pl = el('div', 'rp-played'), t = f.table[s];
-      if (t === 'pass') pl.appendChild(el('span', '', '不出'));
-      else if (t) t.forEach(function (c) { pl.appendChild(card(c)); });
-      seat.appendChild(pl); box.appendChild(seat);
-    });
-    $('note').value = (rec.notes && rec.notes[at]) || '';
-    $('prev').disabled = $('first').disabled = at === 0;
-    $('next').disabled = at === frames.length - 1;
-  }
-  function stop() { clearInterval(timer); timer = null; $('play').textContent = '播放'; }
-  function go(i) { stop(); show(i); }
-  function saveNote() {
-    if (!rec) return;
-    var v = $('note').value.trim(), notes = Object.assign({}, rec.notes);
-    if ((notes[at] || '') === v) return;
-    if (v) notes[at] = v; else delete notes[at];
-    rec.notes = notes;
-    if (stored.indexOf(rec) >= 0 && !GameLog.saveDeal(rec)) toast('备注没能存到本机，请直接下载本局', 'warn');
-  }
-
-  $('note').oninput = saveNote;
-  $('pick').onchange = function () { load(deals()[+this.value]); };
-  $('slider').oninput = function () { go(+this.value); };
-  $('first').onclick = function () { go(0); };
-  $('prev').onclick = function () { go(at - 1); };
-  $('next').onclick = function () { go(at + 1); };
-  $('play').onclick = function () {
-    if (timer) { stop(); return; }
-    if (at === frames.length - 1) show(0);
-    $('play').textContent = '暂停';
-    timer = setInterval(function () { if (at >= frames.length - 1) stop(); else show(at + 1); }, 1100);
-  };
-  $('nextDiff').onclick = function () {
-    var i = frames.findIndex(function (f, n) { return n > at && f.diff; });
-    if (i < 0) i = frames.findIndex(function (f) { return f.diff; });      // 到底了从头找
-    go(i);
-  };
-  $('dl').onclick = function () { toast('已下载 ' + GameLog.downloadDeal(rec)); };
-  $('dlAll').onclick = function () { toast('已下载 ' + stored.length + ' 局：' + GameLog.downloadDeals(stored)); };
-  $('del').onclick = function () {
-    if (!confirm('删除这一局的记录？')) return;
-    if (opened.indexOf(rec) >= 0) opened.splice(opened.indexOf(rec), 1); else GameLog.removeDeal(rec.id);
-    refresh();
-  };
-  $('clear').onclick = function () {
-    if (!confirm('清空这台设备上的 ' + stored.length + ' 局记录？清空后找不回来，需要的话先下载。')) return;
-    GameLog.clearDeals(); refresh();
-  };
-  $('file').onchange = function () {
-    var f = this.files[0]; this.value = '';
-    if (!f) return;
-    f.text().then(function (t) {
-      var got = Replay.normalize(JSON.parse(t));
-      if (!got.length) throw new Error('empty');
-      got.forEach(function (d, i) { d.id = 'file-' + Date.now() + '-' + i; });
-      opened = got; refresh(got[0].id); toast('已打开 ' + got.length + ' 局');
-    }).catch(function () { toast('这个文件不是牌局记录', 'warn'); });
-  };
-  document.addEventListener('keydown', function (e) {
-    if (!rec || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-    if (e.key === 'ArrowRight') go(at + 1); else if (e.key === 'ArrowLeft') go(at - 1);
-  });
   var want = function () { try { return decodeURIComponent(location.hash.slice(1)); } catch (e) { return ''; } };
-  window.addEventListener('hashchange', function () { refresh(want()); });
-  refresh(want());
+  var view = ReplayView.mount(document.getElementById('view'), {id: want()});
+  window.addEventListener('hashchange', function () { view.reload(want()); });
 })();
 </script>
 </body>

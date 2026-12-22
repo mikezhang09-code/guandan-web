@@ -24,7 +24,7 @@ jobs:
           mkdir -p /tmp/gd_deploy/online /tmp/gd_deploy/server
           # 音频资源必须随包部署: sfx.js 是牌桌音效, voices.js + voices/ 是百度 TTS 预生成的真人语音。
           # 漏掉 voices/ 时单机页 Sound.speak 会回退浏览器 speechSynthesis, 听起来就是"机器人配音"。
-          cp index.html theme.css theme.js rules.js ai-engine.js game-ui.js gamelog.js sfx.js voices.js guandan.html shengji.html help.html practice.html replay.html replay.js /tmp/gd_deploy/
+          cp index.html theme.css theme.js rules.js ai-engine.js game-ui.js gamelog.js sfx.js voices.js guandan.html shengji.html help.html practice.html replay.html replay.js replay-view.js /tmp/gd_deploy/
           cp -r voices /tmp/gd_deploy/
           cp online/*.html online/*.js /tmp/gd_deploy/online/
           cp server/*.js /tmp/gd_deploy/server/
@@ -132,7 +132,7 @@ jobs:
           done
           [ "$code" = "200" ] || { echo "public URL not healthy"; exit 1; }
           # 音频资源校验: 缺 voices/ 会让配音退化成浏览器机器人音, 部署后必须实测可下载
-          for asset in replay.html replay.js sfx.js voices.js voices/0/0.mp3 voices/3/98.mp3 online/sound.js online/net.js online/rooms.js; do
+          for asset in replay.html replay.js replay-view.js sfx.js voices.js voices/0/0.mp3 voices/3/98.mp3 online/sound.js online/net.js online/rooms.js; do
             c=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "$PUB_URL/$asset" || true)
             echo "$asset -> $c"
             [ "$c" = "200" ] || { echo "audio asset missing: $asset"; exit 1; }
