@@ -247,7 +247,6 @@ let recentTricksSj=[];
 let SLOG=null;                 // 本局记录: 「这手不对」导出用, 局末存进牌局历史供回看
 const cc=c=>c.joker?'J'+c.joker:c.suit+c.rank;
 let voidGroups=[];
-let throwPenalty=[0,0];        // 本局各队甩牌失败被罚的分
 let teamPoints=[0,0];           // 各队本局收到的分(只闲家分用于结算)
 let selected=new Set();
 let sortModeSj='trump'; // trump 主牌优先 | suit 按花色 | rank 按大小
@@ -266,7 +265,7 @@ function saveActiveSj(){
   if(!players.length && !dealPile.length) return;
   try{ localStorage.setItem(ACTIVE_KEY, JSON.stringify({v:1,teamLevels,declarerTeam,declarerSeat,level,trumpSuit,
     players,kitty,phase,trick,trickOrder,turnPos,leadSeat,lastTrickInfo,pendingNextLead,playedCards,
-    voidGroups:voidGroups.map(g=>[...g]),throwPenalty,teamPoints,selected:[...selected],dealPile,dealIdx,
+    voidGroups:voidGroups.map(g=>[...g]),teamPoints,selected:[...selected],dealPile,dealIdx,
     declaration,firstDeal,recentTricksSj,SLOG})); }catch(e){}
 }
 function loadActiveSj(){
@@ -277,7 +276,7 @@ function loadActiveSj(){
     players=s.players; kitty=s.kitty||[]; phase=s.phase||'deal'; trick=s.trick||[]; trickOrder=s.trickOrder||[];
     turnPos=s.turnPos|0; leadSeat=s.leadSeat|0; lastTrickInfo=s.lastTrickInfo||null;
     pendingNextLead=s.pendingNextLead===null?null:s.pendingNextLead|0; playedCards=s.playedCards||[];
-    voidGroups=(s.voidGroups||[[],[],[],[]]).map(g=>new Set(g)); throwPenalty=s.throwPenalty||[0,0]; teamPoints=s.teamPoints||[0,0];
+    voidGroups=(s.voidGroups||[[],[],[],[]]).map(g=>new Set(g)); teamPoints=s.teamPoints||[0,0];
     selected=new Set(s.selected||[]); dealPile=s.dealPile; dealIdx=s.dealIdx|0; declaration=s.declaration||null; firstDeal=!!s.firstDeal;
     recentTricksSj=s.recentTricksSj||[]; SLOG=s.SLOG||null;
     const all=dealPile.concat(players.flatMap(p=>p.hand||[]),kitty); uid=Math.max(-1,...all.map(c=>c.id||-1))+1;
@@ -622,7 +621,7 @@ function selectionPreviewSj(){
     const tw=validateThrow(sel);
     if(tw.ok){
       const fail=throwBeatable(sel,tw.group,0);
-      if(fail) return {warn:true,text:`甩牌会被压：${cardsTextSj(fail)} 会被压住，按出牌只会出这一手`};
+      if(fail) return {warn:true,text:`甩牌会被压：按出牌只会出最小的牌 ${cardsTextSj(fail)}`};
       return {text:`甩牌（${sel.length}张，一时无人能压）`};
     }
     return {warn:true,text:`已选 ${sel.length} 张：${tw.why}`};
@@ -731,11 +730,9 @@ function setControls(html){ document.getElementById('controls').innerHTML=html; 
 function baseControls(){ setControls(
   `<button id="bPlay">出牌</button><button id="bHint" class="ghost">提示</button>`+
   `<button id="bSort" class="ghost">${sortLabelSj()}</button><button id="bSpeed" class="ghost">速度：${speedLabel()}</button>`+
-  `<button id="bThrowPen" class="ghost">${throwPenLabel()}</button>`+
   `<button id="bReset" class="ghost">重开整场</button><button id="bHelp" class="ghost">规则</button>`);
   bPlay.onclick=onPlay; bHint.onclick=onHint;
   bSort.onclick=cycleSortSj;
-  document.getElementById('bThrowPen').onclick=cycleThrowPenalty;
   document.getElementById('bSpeed').onclick=()=>{
     speedMode = speedMode==='normal'?'fast':(speedMode==='fast'?'slow':'normal');
     try{ localStorage.setItem(SPEED_KEY,speedMode); }catch(e){}
@@ -810,7 +807,7 @@ function startDeal(redeal){
   SLOG={game:'shengji', startedAt:new Date().toISOString(), level, teamLevels:teamLevels.slice(), declarerSeat, declarerTeam, firstDeal,
         deck:dealPile.map(cc), declarations:[], moves:[], tricks:[]};   // 按 deck 顺序轮流发, 最后 8 张是底牌
   players=[0,1,2,3].map(i=>({idx:i,hand:[],lastShown:null}));
-  kitty=[]; teamPoints=[0,0]; throwPenalty=[0,0]; selected.clear(); trick=[]; lastTrickInfo=null; pendingNextLead=null; playedCards=[]; recentTricksSj=[];
+  kitty=[]; teamPoints=[0,0]; selected.clear(); trick=[]; lastTrickInfo=null; pendingNextLead=null; playedCards=[]; recentTricksSj=[];
   voidGroups=[0,1,2,3].map(()=>new Set());
   dealIdx=0; phase='deal';
   saveActiveSj();
@@ -1099,7 +1096,7 @@ function takeTurn(){
     let cards = turnPos===0? aiLead(seat) : aiFollow(seat);
     if(turnPos===0 && !detectCombo(cards)){          // AI 甩牌也按同一规则判定(AI 只甩稳的, 正常不会失败)
       const tw=validateThrow(cards), fail=tw.ok ? throwBeatable(cards, tw.group, seat) : null;
-      if(fail){ const pen=throwFailed(seat, cards, fail); toast(`${NAMES[seat]} 甩牌失败`+(pen?`，罚 ${pen} 分`:''),'warn',2200); cards=fail; }
+      if(fail){ throwFailed(seat, cards, fail); toast(`${NAMES[seat]} 甩牌失败，只能出最小的牌 ${cardsTextSj(fail)}`,'warn',2200); cards=fail; }
     }
     commit(seat,cards);
   };
@@ -1420,8 +1417,7 @@ function aiFollow(seat){
 /* ===== 甩牌 =====
    规则: 领出时可把同一门花色的多张牌一起甩出。只有当甩出的每一手(单张/对子)
    都没有对手能压过(同花色更大的牌都已出过或在自己手里)时才甩得出去;
-   只要有一手能被压, 即甩牌失败, 强制打出被压住的那一类里最小的一手
-   (单张被压出最小单张, 对子被压出最小对子, 拖拉机被压出那条拖拉机)。 */
+   只要有一手能被压, 即甩牌失败, 不罚分, 只惩罚强制打出整组里最小的一张牌。 */
 function validateThrow(sel){
   if(sel.length<2) return {ok:false, why:'请出单张/对子/连对，或同花色多张甩牌'};
   const g = isTrump(sel[0]) ? 'T' : sel[0].suit;
@@ -1449,23 +1445,12 @@ function oppMaxPairVal(og){                    // 某玩家该组内最大对子
   for(const c of og){ const k=comboKey(c); m[k]=(m[k]||0)+1; if(m[k]>=2) best=Math.max(best,tval(c)); }
   return best;
 }
-// 甩牌失败: 只能出被压住的那一手, 收回的每张牌罚 10 分(甩牌方是闲家就从闲家分里扣, 是庄家就加给闲家)
-// 罚分可在控制栏「甩牌罚分」切换: 每张 10 分(默认) / 每张 20 分 / 不罚; 选择存在 localStorage
-const THROW_PEN_KEY='shengji_throw_penalty', THROW_PEN_OPTIONS=[10,20,0];
-let throwPenaltyPerCard=(()=>{ try{ const v=+localStorage.getItem(THROW_PEN_KEY); return THROW_PEN_OPTIONS.includes(v)&&localStorage.getItem(THROW_PEN_KEY)!==null ? v : 10; }catch(e){ return 10; } })();
-function throwPenLabel(){ return throwPenaltyPerCard ? `甩牌罚分：${throwPenaltyPerCard}/张` : '甩牌罚分：关'; }
-function cycleThrowPenalty(){
-  throwPenaltyPerCard=THROW_PEN_OPTIONS[(THROW_PEN_OPTIONS.indexOf(throwPenaltyPerCard)+1)%THROW_PEN_OPTIONS.length];
-  try{ localStorage.setItem(THROW_PEN_KEY, String(throwPenaltyPerCard)); }catch(e){}
-  const b=document.getElementById('bThrowPen'); if(b) b.textContent=throwPenLabel();
-  toast(throwPenaltyPerCard ? `甩牌失败每收回一张罚 ${throwPenaltyPerCard} 分（本局结算起生效）` : '甩牌失败不罚分','info',2200);
-}
+// 甩牌失败: 不罚分, 强制只出整组里最小的一张牌
 function throwFailed(seat, sel, forced){
-  const back=sel.length-forced.length, pen=back*throwPenaltyPerCard;
-  throwPenalty[team(seat)]+=pen;
-  if(SLOG) SLOG.moves.push({seat, throwFailed:sel.map(cc), forced:forced.map(cc), penalty:pen});
-  log(`${NAMES[seat]} 甩牌失败，收回 ${back} 张`+(pen?`，罚 ${pen} 分`:''));
-  return pen;
+  const back=sel.length-forced.length;
+  if(SLOG) SLOG.moves.push({seat, throwFailed:sel.map(cc), forced:forced.map(cc)});
+  log(`${NAMES[seat]} 甩牌失败，只能出最小的牌 ${cardsTextSj(forced)}，收回 ${back} 张`);
+  return 0;
 }
 function smallestOf(sel){ return sel.slice().sort((a,b)=>tval(a)-tval(b))[0]; }
 function cardsTextSj(cards){ return cards.map(c=>c.joker?(c.joker==='B'?'大王':'小王'):(SUIT_SYM[c.suit]+rankText(c))).join(' '); }
@@ -1513,25 +1498,23 @@ function countPairs(cards, group){
     const k=comboKey(c); m[k]=(m[k]||0)+1; if(m[k]%2===0) n++; }
   return n;
 }
-// 甩牌是否会被压: 返回需强制打出的那一手牌(数组, 失败) 或 null(成功)。
-// 连对(拖拉机)只能被对手同样张数(或更长里含相同张数连续段)的拖拉机压过, 不是随便两个更大的散对子就能压;
-// 独立对子/单张则按原规则, 对手有更大的对子/单张就算能压。
+// 甩牌是否会被压: 返回需强制打出的最小单张([card], 失败) 或 null(成功)。
+// 只要有任意一手(单张/独立对子/拖拉机)能被其他玩家压过, 即甩牌失败, 只惩罚出整组里最小的一张牌。
 function throwBeatable(sel, group, seat){
   const {tractors, pairs, singles}=decomposeThrow(sel);
   const opps=players.filter(p=>p.idx!==seat);
-  const smallestSingle=()=>[smallestOf(singles)];
-  const smallestPair=()=>pairCardsOf(sel, smallestOf(pairs));
+  const smallestCard=()=>[smallestOf(sel)];
   for(const opp of opps){
     const og=opp.hand.filter(c=>inGroup(c,group));
     if(!og.length) continue;
     const maxSingle=Math.max(...og.map(tval));
-    for(const s of singles) if(maxSingle>tval(s)) return smallestSingle();
+    for(const s of singles) if(maxSingle>tval(s)) return smallestCard();
     if(pairs.length){ const mp=oppMaxPairVal(og);
-      for(const p of pairs) if(mp>tval(p)) return smallestPair(); }
+      for(const p of pairs) if(mp>tval(p)) return smallestCard(); }
     for(const tr of tractors){
       const oppTr=tractorsOf(og, tr.length*2);
       const oppTrMax=oppTr.length ? Math.max(...oppTr.map(t=>Math.max(...t.map(tval)))) : -1;
-      if(oppTrMax>Math.max(...tr.map(tval))) return tr.flatMap(rep=>pairCardsOf(sel,rep));
+      if(oppTrMax>Math.max(...tr.map(tval))) return smallestCard();
     }
   }
   return null;
@@ -1638,8 +1621,8 @@ function onPlay(){ if(!(phase==='play'&&trickOrder[turnPos]===0)) return;
       if(!tw.ok){ flash(tw.why); return; }
       const fail=throwBeatable(sel, tw.group, 0);
       if(fail){
-        const pen=throwFailed(0, sel, fail);
-        flash(`甩牌失败：${cardsTextSj(fail)} 会被压住，只能出这一手`+(pen?`，罚 ${pen} 分`:''));
+        throwFailed(0, sel, fail);
+        flash(`甩牌失败：只能出最小的牌 ${cardsTextSj(fail)}`);
         selected.clear(); commit(0,fail); return;
       }
     }
@@ -1682,13 +1665,10 @@ function endDeal(){
     mult=kittyMultSj(lastTrickInfo.combo);   // 竞赛规则: 单张2 / 对子4 / 连对6起每多一对+2 / 甩牌3或按最长组合
     bonus=kittyPts * mult; d+=bonus;
   }
-  const penDef=throwPenalty[def], penDec=throwPenalty[declarerTeam];
-  d=Math.max(0, d-penDef)+penDec;                 // 甩牌罚分: 闲家甩失败扣闲家分, 庄家甩失败加给闲家
   const dealLevel=level; let body, title, win=false;
   body=`闲家(${def===0?'我方':'对方'})得分：<b>${teamPoints[def]}</b>`+
        (bonus?` ＋扣底翻倍 ${bonus}（底分${kittyPts}×${mult}）`:'')+
-       (penDef?` －闲家甩牌罚分 ${penDef}`:'')+(penDec?` ＋庄家甩牌罚分 ${penDec}`:'')+
-       ((bonus||penDef||penDec)?` = <b>${d}</b>`:'')+`<br>底牌：${kitty.map(rankText).join(' ')||'无'}`;
+       (bonus?` = <b>${d}</b>`:'')+`<br>底牌：${kitty.map(rankText).join(' ')||'无'}`;
   let newTeam, newSeat, gain=0, who;
   if(d<80){ who=declarerTeam; gain = d===0?3 : d<40?2 : 1; newTeam=declarerTeam; newSeat=(declarerSeat+2)%4; }
   else { who=def; gain = Math.floor((d-80)/40); newTeam=def; newSeat=(declarerSeat+1)%4; }   // 80 上台, 之后每 40 分升一级(扣底翻倍后可超过 200)
@@ -1764,7 +1744,7 @@ function reportS(){
   if(phase==='play' && trickOrder[turnPos]===0 && !gameOver){ try{ const m=turnPos===0?aiLead(0):aiFollow(0); aiNow=m?m.map(cc):null; }catch(e){} }
   const {_sug, ...logData}=SLOG;
   const name=GameLog.download('shengji-report', {game:'shengji', format:1, reportedAt:new Date().toISOString(), note,
-    teamLevels:teamLevels.slice(), level, trumpSuit, declarerSeat, declarerTeam, throwPenaltyPerCard, log:logData,
+    teamLevels:teamLevels.slice(), level, trumpSuit, declarerSeat, declarerTeam, log:logData,
     now:{phase, trick:trick.map(t=>({seat:t.seat, cards:t.cards.map(cc)})), turnPos, trickOrder:trickOrder.slice(),
          teamPoints:teamPoints.slice(), hands:players.map(p=>p.hand.map(cc)), kitty:kitty.map(cc), aiWouldPlay:aiNow}});
   toast('已导出 '+name+'，把这个文件发给开发者就行','info',3600);

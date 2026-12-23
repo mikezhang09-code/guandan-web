@@ -63,7 +63,7 @@ const STUBS = String.raw`
   const AudioContext=class{constructor(){this.destination={};} get currentTime(){return 0;} createOscillator(){return an();} createGain(){return an();} createBiquadFilter(){return an();} createBufferSource(){return an();} createBuffer(){return an();}};
   const webkitAudioContext=AudioContext;
   const Theme={get:()=>'A',toggle(){},set(){}}; const Orient={pref:()=>'auto',cycle(){},resolved:()=>'portrait'};
-  const bPlay=fe(),bHint=fe(),bSort=fe(),bHelp=fe(),bBury=fe(),bRecBury=fe(),bSpeed=fe(),bThrowPen=fe();
+  const bPlay=fe(),bHint=fe(),bSort=fe(),bHelp=fe(),bBury=fe(),bRecBury=fe(),bSpeed=fe();
   const setTimeout=()=>0, clearTimeout=()=>{}, setInterval=()=>0, clearInterval=()=>{}, requestAnimationFrame=()=>{};
 `;
 
@@ -116,7 +116,7 @@ const DEAL_S = String.raw`
   dealPile=shuffle(makeDeck()); players=[0,1,2,3].map(i=>({idx:i,hand:[],lastShown:null}));
   for(let i=0;i<100;i++) players[i%4].hand.push(dealPile[i]); players.forEach(p=>sortHand(p.hand));
   kitty=dealPile.slice(100); players[declarerSeat].hand.push(...kitty); sortHand(players[declarerSeat].hand);
-  teamPoints=[0,0]; throwPenalty=[0,0]; playedCards=[]; voidGroups=[0,1,2,3].map(()=>new Set()); phase='play'; trick=[]; lastTrickInfo=null;
+  teamPoints=[0,0]; playedCards=[]; voidGroups=[0,1,2,3].map(()=>new Set()); phase='play'; trick=[]; lastTrickInfo=null;
   const use=seat=>{ aiParamsS = team(seat)===NEWTEAM ? PN : PO; };
   let errors=0, info='';
   use(declarerSeat); kitty=buryPicks(declarerSeat);
@@ -149,7 +149,6 @@ const DEAL_S = String.raw`
   const kp=kitty.reduce((s,c)=>s+pts(c),0);
   if(lastTrickInfo && team(lastTrickInfo.winner)===def && kp>0){ const c=lastTrickInfo.combo;
     const pr=!c?0:c.type==='tractor'?c.size/2:c.type==='pair'?1:c.type==='throw'?(c.pairs||0):0; d+=kp*Math.pow(2,pr+1); }
-  d=Math.max(0,d-throwPenalty[def])+throwPenalty[declarerTeam];
   let swing;
   if(d<80){ const g=d===0?3:d<40?2:1; swing=(declarerTeam===NEWTEAM?1:-1)*g; }
   else { const g=Math.floor((d-80)/40)+1; swing=(def===NEWTEAM?1:-1)*g; }

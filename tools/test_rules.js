@@ -389,22 +389,17 @@ const SHENGJI_TESTS = `
     declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; teamPoints=[0,195]; endDeal();
     check('升级: 闲家 195 分升 2 级', teamLevels[1]===4, 'teamLevels='+teamLevels);
   }
-  // 甩牌失败罚分: 收回的每张 10 分
+  // 甩牌失败不罚分: 结算不受影响
   {
     setTrump(2,'S'); declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; gameOver=false;
     players=[0,1,2,3].map(i=>({idx:i,hand:[],lastShown:null}));
-    const sel=[C('H',14),C('H',12),C('H',12),C('H',9)], forced=[sel[1],sel[2]];
-    throwPenalty=[0,0]; throwPenaltyPerCard=10;
-    check('升级: 甩 4 张失败只出 2 张, 罚 20 分', throwFailed(1, sel, forced)===20 && throwPenalty[1]===20, 'throwPenalty='+throwPenalty);
-    teamPoints=[0,90]; kitty=[]; lastTrickInfo=null; endDeal();
-    check('升级: 闲家 90 分被罚 20 分后只有 70 分, 庄家守住', declarerTeam===0, 'declarerTeam='+declarerTeam);
-    declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; throwPenalty=[30,0]; teamPoints=[0,60]; endDeal();
-    check('升级: 庄家甩牌罚 30 分加给闲家, 闲家 60+30=90 上台', declarerTeam===1, 'declarerTeam='+declarerTeam);
-    throwPenaltyPerCard=20; throwPenalty=[0,0];
-    check('升级: 罚分设为每张 20 分时, 收回 2 张罚 40 分', throwFailed(1, sel, forced)===40);
-    throwPenaltyPerCard=0; throwPenalty=[0,0];
-    check('升级: 罚分关掉时不罚分', throwFailed(1, sel, forced)===0 && throwPenalty[1]===0, 'throwPenalty='+throwPenalty);
-    throwPenaltyPerCard=10;
+    const sel=[C('H',14),C('H',12),C('H',12),C('H',9)], forced=[sel[3]];
+    check('升级: 甩 4 张失败只出 1 张, 不罚分', throwFailed(1, sel, forced)===0, 'throwFailed');
+    teamPoints=[0,80]; kitty=[]; lastTrickInfo=null; endDeal();
+    check('升级: 闲家 80 分甩牌失败后仍按 80 分上台(不扣分)', declarerTeam===1, 'declarerTeam='+declarerTeam);
+    declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; teamPoints=[0,75];
+    throwFailed(0, sel, forced); endDeal();
+    check('升级: 庄家甩牌失败不加分给闲家, 闲家 75 分庄家守住', declarerTeam===0, 'declarerTeam='+declarerTeam);
   }
   // 翻底定主
   {
@@ -415,7 +410,7 @@ const SHENGJI_TESTS = `
     check('升级: 没有级牌按最大的一张, 一样大取先翻到的(方块 K)', k.suit==='D' && k.idx===2, JSON.stringify(k));
   }
   check('升级: 出牌逆时针, 你的下家坐在右手边', NAMES[1]==='右家' && NAMES[3]==='左家', NAMES.join(','));
-  // 甩牌失败: 强制出被压住的那一手, 而不是整组里最小的单张
+  // 甩牌失败: 只惩罚出整组里最小的一张牌(即使被压的是对子)
   {
     setTrump(2,'S');
     players=[0,1,2,3].map(i=>({idx:i,hand:[],lastShown:null}));
@@ -425,7 +420,13 @@ const SHENGJI_TESTS = `
     players[2].hand=[C('C',6)]; players[3].hand=[C('C',7)];
     const fail=throwBeatable(sel,'H',0);
     const arr=Array.isArray(fail)?fail:(fail?[fail]:[]);
-    check('升级: 甩牌失败时强制出被压的对子', arr.length===2 && arr.every(c=>c.rank===12), names(arr));
+    check('升级: 对子被压甩牌失败时只出最小的一张牌', arr.length===1 && arr[0].rank===12, names(arr));
+    const sel2=[a,...qq,C('H',9)];
+    players[0].hand=[...sel2,C('C',3)];
+    players[1].hand=[C('H',13),C('H',13),C('C',5)];     // 只能压 QQ, 但仍强制出整组最小的 ♥9
+    const fail2=throwBeatable(sel2,'H',0);
+    const arr2=Array.isArray(fail2)?fail2:(fail2?[fail2]:[]);
+    check('升级: 含更小单张时甩牌失败强制出整组最小的单张', arr2.length===1 && arr2[0].rank===9, names(arr2));
     players[1].hand=[C('H',3),C('C',5)];
     check('升级: 无人能压时甩牌成功', !throwBeatable(sel,'H',0));
   }
@@ -459,7 +460,7 @@ const SHENGJI_TESTS = `
   // 抠底: 最后一墩是单张时倍数 ×2
   {
     setTrump(5,'S'); declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; gameOver=false;
-    teamPoints=[0,30]; kitty=[C('H',10),C('D',10)]; throwPenalty=[0,0];
+    teamPoints=[0,30]; kitty=[C('H',10),C('D',10)];
     lastTrickInfo={winner:1,combo:{type:'single',size:1,group:'S',topVal:100}};
     SLOG={}; endDeal(); const r=SLOG.result; SLOG=null;
     check('升级: 抠底单张按 ×2 计(30+20×2=70, 庄家升 1 级)', r && r.defPoints===70 && r.gain===1 && teamLevels[0]===3 && declarerTeam===0, JSON.stringify(r)+' teamLevels='+teamLevels);
@@ -482,7 +483,7 @@ const SHENGJI_TESTS = `
     check('升级: 甩牌含三连对按最长组合 ×8', withTractor3.maxTractor===3 && kittyMultSj(withTractor3)===8, JSON.stringify(withTractor3));
     // 端到端: 最后一墩是三连对, 底分 20 → 30 + 20×8 = 190
     declarerTeam=0; declarerSeat=0; teamLevels=[2,2]; gameOver=false;
-    teamPoints=[0,30]; kitty=[C('H',10),C('D',10)]; throwPenalty=[0,0];
+    teamPoints=[0,30]; kitty=[C('H',10),C('D',10)];
     lastTrickInfo={winner:1,combo:detectCombo([C('H',9),C('H',9),C('H',10),C('H',10),C('H',11),C('H',11)])};
     SLOG={}; endDeal(); const r3=SLOG.result; SLOG=null;
     check('升级: 抠底三连对按 ×8 计(30+20×8=190)', r3 && r3.defPoints===190, JSON.stringify(r3));

@@ -92,7 +92,7 @@ class ShengjiEngine {
         // true: 四家出完先停在 trickDone(牌面保留), 由外层稍后调 finishTrick() 收墩
         this.holdTrick = !!opt.holdTrick;
         this._trickDone = null;          // {winner, points, last}
-        this.throwFail = null;           // 最近一次甩牌失败 {seq, seat, back, penalty}, 给全桌提示用
+        this.throwFail = null;           // 最近一次甩牌失败 {seq, seat, back}, 给全桌提示用
         this._throwSeq = 0;
         this.isHuman = () => false;      // 由房间层设置: seat => 是否在线真人
         this.onFinishDeclare = null;     // 抢主窗口结束回调(房间层推送状态并继续托管)
@@ -321,7 +321,7 @@ class ShengjiEngine {
 
     _result() {
         const o = this._get('__overlay');
-        /* endDeal 已把 declarerTeam/declarerSeat 换成"下一局的庄", 本局的庄闲与罚分要用结算前的快照。
+        /* endDeal 已把 declarerTeam/declarerSeat 换成"下一局的庄", 本局的庄闲要用结算前的快照。
            title/body 是单机页以 0 号座位为"你方"写死的文案, 只留作日志, 客户端用下面的结构化字段自己排版。 */
         const st = this._run(`({ declarerTeam, declarerSeat, teamLevels:teamLevels.slice(),
                                 kittyPts:kitty.reduce((s,c)=>s+pts(c),0), gameOver,
@@ -332,10 +332,9 @@ class ShengjiEngine {
             title: o ? o.title : '本局结束',
             body: o ? o.body : '',
             label: o ? o.label : '下一局',
-            defPoints: fin.defPoints === undefined ? b.basePoints : fin.defPoints, // 最终得分: 含扣底、甩牌罚分
+            defPoints: fin.defPoints === undefined ? b.basePoints : fin.defPoints, // 最终得分: 含扣底
             basePoints: b.basePoints,        // 牌面抓分
             bonus: b.bonus, kittyMult: b.mult,
-            penaltyDef: b.penaltyDef, penaltyDealer: b.penaltyDealer,
             dealerTeam: b.dealerTeam, dealerSeat: b.dealerSeat, // 本局的庄
             who: fin.who, gain: fin.gain,    // 本局胜方(守住/上台)与升级数
             declarerTeam: st.declarerTeam, declarerSeat: st.declarerSeat, // 下一局的庄
@@ -503,10 +502,10 @@ class ShengjiEngine {
                     const fail=throwBeatable(cards,tw.group,seat);
                     if(fail){
                         if(${!!human}) sjSuggest(seat);
-                        // 与单机一致: 甩牌失败强制打出被压的那一手并罚分, 而不是退回让玩家重试
-                        const pen=throwFailed(seat,cards,fail);
+                        // 与单机一致: 甩牌失败不罚分, 只强制打出最小的那一张
+                        throwFailed(seat,cards,fail);
                         commit(seat,fail);
-                        return {ok:true,throwFail:{seat, back:cards.length-fail.length, penalty:pen||0}};
+                        return {ok:true,throwFail:{seat, back:cards.length-fail.length}};
                     }
                 }
             }
@@ -543,7 +542,7 @@ class ShengjiEngine {
                 const dig=lastTrickInfo && team(lastTrickInfo.winner)===def && kp>0;
                 const mult=dig?kittyMultSj(lastTrickInfo.combo):1;
                 return {dealerTeam:declarerTeam, dealerSeat:declarerSeat, basePoints:teamPoints[def],
-                        mult, bonus:dig?kp*mult:0, penaltyDef:throwPenalty[def], penaltyDealer:throwPenalty[declarerTeam]};
+                        mult, bonus:dig?kp*mult:0};
             })()`);
             this._run('endDeal();');
             this._clearTimer();
@@ -663,7 +662,7 @@ class ShengjiEngine {
                                   combo:t.combo?{type:t.combo.type,size:t.combo.size,group:t.combo.group}:null})),
             trickOrder:trickOrder.slice(), turnPos, leadSeat,
             kitty:kitty.map(c=>({...c})), kittyCount:kitty.length,
-            teamPoints:teamPoints.slice(), throwPenalty:throwPenalty.slice(),
+            teamPoints:teamPoints.slice(),
             recent:recentTricksSj.slice(0,4), firstDeal, redeal:redealCount, declareLeft:declareLeft(), gameOver
         })`);
         const phase = this.deal.phase;
@@ -684,7 +683,7 @@ class ShengjiEngine {
             players: st.counts.map((n, i) => ({idx: i, count: n, lastShown: st.shown[i]})),
             trick: st.trick, trickOrder: st.trickOrder, turnPos: st.turnPos, leadSeat: st.leadSeat,
             kitty: phase === 'over' ? st.kitty : null, kittyCount: st.kittyCount,
-            teamPoints: st.teamPoints, throwPenalty: st.throwPenalty,
+            teamPoints: st.teamPoints,
             recentTricks: st.recent, firstDeal: st.firstDeal, redeal: st.redeal,
             declareLeft: st.declareLeft,
             dealIdx: this.deal.dealIdx || 0, dealTotal: DEAL_TOTAL,

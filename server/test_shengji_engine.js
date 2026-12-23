@@ -391,7 +391,7 @@ function testMultiDeals() {
     e._clearTimer();
 }
 
-/* ---------- 9. 甩牌失败: 强制打出被压的那一手并罚分(曾经只罚分、把牌退回让人重试) ---------- */
+/* ---------- 9. 甩牌失败: 不罚分, 只强制打出最小的那一张 ---------- */
 function testThrowFail() {
     section('甩牌失败');
     const e = mk(5);
@@ -410,7 +410,7 @@ function testThrowFail() {
     check('甩牌失败仍算出牌成功', r.ok === true, JSON.stringify(r));
     check('只打出被压的那一张', v.trick.length === 1 && v.trick[0].cards.length === 1 && v.trick[0].cards[0].id === three, JSON.stringify(v.trick));
     check('牌权交给下家', v.currentPlayer === (seat + 1) % 4, v.currentPlayer);
-    check('全桌可见甩牌失败与罚分', v.throwFail && v.throwFail.seat === seat && v.throwFail.back === 1 && v.throwFail.penalty === 10, JSON.stringify(v.throwFail));
+    check('全桌可见甩牌失败且无罚分', v.throwFail && v.throwFail.seat === seat && v.throwFail.back === 1 && !v.throwFail.penalty, JSON.stringify(v.throwFail));
     e.dispose();
 }
 
@@ -425,7 +425,7 @@ function testResultFields() {
         e.autoDrive(() => false);
         const v = e.viewFor(0), r = v.result;
         check('seed' + seed + ' 本局庄家不变', r.dealerSeat === dealer && v.declarerSeat === dealer && r.dealerTeam === dealer % 2);
-        check('seed' + seed + ' 得分可复算', r.defPoints === Math.max(0, r.basePoints + r.bonus - r.penaltyDef) + r.penaltyDealer, JSON.stringify(r));
+        check('seed' + seed + ' 得分可复算', r.defPoints === r.basePoints + r.bonus, JSON.stringify(r));
         check('seed' + seed + ' 胜方与得分一致', r.who === (r.defPoints < 80 ? r.dealerTeam : 1 - r.dealerTeam));
         check('seed' + seed + ' 下局庄家正确', r.declarerSeat === (dealer + (r.defPoints < 80 ? 2 : 1)) % 4);
         if (r.who === r.dealerTeam) held++; else upset++;

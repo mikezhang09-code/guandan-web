@@ -117,7 +117,7 @@ Game-specific mechanics worth knowing before touching logic:
   followed by a short counter-declare window. The first deal's declarer becomes dealer; later dealers
   follow results. Trump-ness is `isTrump` (joker, or rank===level, or suit===trumpSuit). Tractor adjacency
   uses `tractorVal`, which differs with/without a trump suit (in NT the jokers sit right above the level
-  cards). Throws (甩牌) are validated by `throwBeatable` (returns the forced component on failure) and
+  cards). Throws (甩牌) are validated by `throwBeatable` (returns `[smallestOf(sel)]` on failure) and
   ruffs of a throw must pass `coversThrowShape`. Dealer buries 8 kitty cards (`beginBury`/`confirmBury`/
   `aiBury`). Off-level cards (level rank, non-trump suit) tie as singles, but **pairs always need the
   same suit and rank, level cards included** (`comboKey`/`sameCard`; don't reintroduce cross-suit pairing); the
@@ -126,8 +126,7 @@ Game-specific mechanics worth knowing before touching logic:
 
 Deliberate simplifications (documented in the README): following a longer tractor doesn't require a
 "shorter tractor + pairs" combination; first deal with no declaration makes the human dealer at NT (real rules
-redeal). A failed throw costs `throwPenaltyPerCard` points per withdrawn card (user setting, 10/20/0, localStorage
-`shengji_throw_penalty`; `throwFailed` → `throwPenalty`, applied in `endDeal`); later deals with no declaration pick trump by flipping the kitty (`kittyTrumpSj`). Don't "fix" those without checking they're not deliberate scope decisions.
+redeal). A failed throw applies no point penalty and only forces the smallest single card from the throw (`throwBeatable` → `throwFailed`); later deals with no declaration pick trump by flipping the kitty (`kittyTrumpSj`). Don't "fix" those without checking they're not deliberate scope decisions.
 
 ## Online multiplayer (`server/`, `online/`)
 

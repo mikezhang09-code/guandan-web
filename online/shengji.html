@@ -269,12 +269,11 @@
     lastRedeal = n;
   }
 
-  /* 甩牌失败: 交代谁甩失败、收回几张、罚几分(首帧只记基线, 重连不补播) */
+  /* 甩牌失败: 交代谁甩失败、收回几张(首帧只记基线, 重连不补播) */
   function noteThrowFail(v) {
     var f = v.throwFail, seq = f ? f.seq : 0;
     if (f && lastThrowSeq >= 0 && seq > lastThrowSeq) {
-      CardTableUI.toast((f.seat === mySeat ? '你' : nameOf(f.seat)) + ' 甩牌失败，只能出会被压住的那一手，收回 ' + f.back + ' 张'
-        + (f.penalty ? '，罚 ' + f.penalty + ' 分' : ''), 'warn', 3200);
+      CardTableUI.toast((f.seat === mySeat ? '你' : nameOf(f.seat)) + ' 甩牌失败，只能出最小的牌，收回 ' + f.back + ' 张', 'warn', 3200);
     }
     lastThrowSeq = seq;
   }
@@ -657,14 +656,13 @@
     });
   }
 
-  /* 闲家得分(与单机牌桌同一块信息): 满 80 分闲家上台。甩牌罚分结算时才计, 这里只注明 */
+  /* 闲家得分(与单机牌桌同一块信息): 满 80 分闲家上台 */
   function renderScore() {
     var on = view.phase === 'play' || view.phase === 'over';
     $('scoreBox').classList.toggle('on', on);
     if (!on) return;
-    var def = 1 - view.declarerTeam, v = view.teamPoints[def], pen = view.throwPenalty || [0, 0];
-    var net80 = pen[1 - def] - pen[def];
-    $('scoreLbl').textContent = '闲家得分（' + teamLabel(def) + '）' + (net80 ? ' 罚分 ' + (net80 > 0 ? '+' : '−') + Math.abs(net80) : '');
+    var def = 1 - view.declarerTeam, v = view.teamPoints[def];
+    $('scoreLbl').textContent = '闲家得分（' + teamLabel(def) + '）';
     $('scoreVal').textContent = v;
     $('scoreBar').style.width = Math.min(100, v / 80 * 100) + '%';
   }
@@ -798,9 +796,7 @@
       : '闲家（' + teamLabel(r.who) + '）' + (r.gain ? '升 ' + r.gain + ' 级并' : '') + '上台坐庄';
     var sum = '闲家（' + teamLabel(defTeam) + '）得分 <b>' + r.basePoints + '</b>';
     if (r.bonus) sum += ' ＋ 扣底 ' + r.bonus + '（底分 ' + r.kittyPoints + '×' + r.kittyMult + '）';
-    if (r.penaltyDef) sum += ' － 闲家甩牌罚分 ' + r.penaltyDef;
-    if (r.penaltyDealer) sum += ' ＋ 庄家甩牌罚分 ' + r.penaltyDealer;
-    if (r.bonus || r.penaltyDef || r.penaltyDealer) sum += ' = <b>' + r.defPoints + '</b>';
+    if (r.bonus) sum += ' = <b>' + r.defPoints + '</b>';
     var body = '<div style="font-family:var(--font-body);font-size:13px;line-height:1.9;color:var(--ink)">' + sum + '<br>'
       + '底牌：' + ((view.kitty || []).map(cardName).join(' ') || '无') + '<br>'
       + '级别：我方 ' + levelText(r.teamLevels[mySeat % 2]) + ' · 对方 ' + levelText(r.teamLevels[(mySeat + 1) % 2]);
