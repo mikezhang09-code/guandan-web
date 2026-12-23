@@ -275,7 +275,7 @@ const GUANDAN_TESTS = `
   {
     prevOrder=null; check('掼蛋: 首局不属于哪一方', levelOwnerG()===null && levelOwnerText()==='首局');
     prevOrder=[1,3,0,2]; check('掼蛋: 上局右家头游 → 本局打对方的级', levelOwnerG()===1 && levelOwnerText()==='对方的级');
-    prevOrder=[2,1,0,3]; check('掼蛋: 上局对家头游 → 本局打你方的级', levelOwnerG()===0 && levelOwnerText()==='你方的级');
+    prevOrder=[2,1,0,3]; check('掼蛋: 上局对家头游 → 本局打我方的级', levelOwnerG()===0 && levelOwnerText()==='我方的级');
     prevOrder=null;
   }
   check('掼蛋: 出牌逆时针, 你的下家坐在右手边', NAMES[1]==='右家' && NAMES[3]==='左家', NAMES.join(','));

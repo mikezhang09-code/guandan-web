@@ -21,9 +21,10 @@
   .cg-stat.cg-stat-on .cg-stat-lbl { color: var(--accent); font-weight: 700; }
   .cg-ov-btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
   .seat .name.mate::after { content: " · 队友"; color: var(--accent); }
-  .seat .name.dealer::after { content: " · 庄"; color: var(--card-red); }
-  .seat .name.mate.dealer::after { content: " · 队友 · 庄"; }
   .seat .name.offline { opacity:.6; }
+  /* 简洁布局: 顶部 HUD 已显示 我方/对方/叫主/得分, 去掉多余信息条与桌面中央得分框 */
+  #infoLine, #eventLine, #scoreBox { display: none !important; }
+  #seat0 .name { display: none; }
   .seat.winner .played { filter: drop-shadow(0 0 8px var(--accent)); }
   .cg-center { max-width:60%; text-align:center; }
   /* 中央文字承担「等谁出牌 / 谁赢墩」的提示, 不能用水印那种几乎看不见的淡色 */
@@ -101,16 +102,25 @@
 </head>
 <body>
 <div id="board">
-  <header class="cg-header">
-    <a class="cg-icon-btn" href="../index.html" aria-label="返回">‹</a>
-    <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
-    <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
-    <button class="cg-icon-btn" id="sound-toggle" type="button" aria-label="切换声音">🔊</button>
-    <button class="cg-icon-btn" id="replay-btn" type="button" aria-label="牌局回看" title="牌局回看">🎞</button>
-    <h1 class="cg-title">升级 · 联机</h1>
-    <div class="cg-stats">
-      <div class="cg-stat" id="statYou"><span class="cg-stat-lbl" id="lblYou">你方</span><span class="cg-stat-val" id="lvlYou">2</span></div>
-      <div class="cg-stat" id="statOpp"><span class="cg-stat-lbl" id="lblOpp">对方</span><span class="cg-stat-val" id="lvlOpp">2</span></div>
+  <header class="cg-header cg-header-hud">
+    <div class="cg-header-icons">
+      <a class="cg-icon-btn" href="../index.html" aria-label="返回">‹</a>
+      <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
+      <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
+    </div>
+    <div class="cg-hud" aria-label="对局信息">
+      <div class="cg-hud-item" id="statYou"><span class="cg-hud-lbl" id="lblYou">我方</span><span class="cg-hud-val" id="lvlYou">2</span></div>
+      <div class="cg-hud-sep"></div>
+      <div class="cg-hud-item" id="statOpp"><span class="cg-hud-lbl" id="lblOpp">对方</span><span class="cg-hud-val" id="lvlOpp">2</span></div>
+      <div class="cg-hud-sep"></div>
+      <div class="cg-hud-item"><span class="cg-hud-lbl">叫主</span><span class="cg-hud-val accent" id="hudTrump">—</span></div>
+      <div class="cg-hud-sep"></div>
+      <div class="cg-hud-item"><span class="cg-hud-lbl">得分</span><span class="cg-hud-val accent" id="hudPts">0</span></div>
+    </div>
+    <div class="cg-spacer"></div>
+    <div class="cg-header-icons">
+      <button class="cg-icon-btn" id="sound-toggle" type="button" aria-label="切换声音">🔊</button>
+      <button class="cg-icon-btn" id="replay-btn" type="button" aria-label="牌局回看" title="牌局回看">🎞</button>
     </div>
   </header>
   <div class="cg-info" id="infoLine"><span id="connDot"></span><span id="connText">连接中…</span></div>
@@ -119,10 +129,10 @@
   <div class="cg-table">
     <div class="cg-center cg-center-watermark" id="center-hint">升级</div>
     <div id="scoreBox" aria-live="polite"><div class="cg-center-lbl" id="scoreLbl"></div><div class="pts"><span id="scoreVal">0</span><small> / 80</small></div><div class="cg-center-bar"><div id="scoreBar"></div></div></div>
-    <div class="seat" id="seat2"><span class="name">对家</span><div class="count"></div><div class="played"></div></div>
-    <div class="seat" id="seat1"><span class="name">右家</span><div class="count"></div><div class="played"></div></div>
-    <div class="seat" id="seat3"><span class="name">左家</span><div class="count"></div><div class="played"></div></div>
-    <div class="seat" id="seat0"><div class="played"></div></div>
+    <div class="seat" id="seat2"><div class="name-row"><span class="name">对家</span></div><div class="count"></div><div class="played"></div></div>
+    <div class="seat" id="seat1"><div class="name-row"><span class="name">右家</span></div><div class="count"></div><div class="played"></div></div>
+    <div class="seat" id="seat3"><div class="name-row"><span class="name">左家</span></div><div class="count"></div><div class="played"></div></div>
+    <div class="seat" id="seat0"><div class="name-row"><span class="name">你</span></div><div class="played"></div></div>
   </div>
 
   <div id="hand-area">
@@ -436,7 +446,7 @@
     var s = seats[seat];
     return s ? s.name : '电脑·' + ['你', '右家', '对家', '左家'][(seat - mySeat + 4) % 4];
   }
-  function teamLabel(t) { return t === (mySeat % 2) ? '你方' : '对方'; }
+  function teamLabel(t) { return t === (mySeat % 2) ? '我方' : '对方'; }
 
   function renderWaiting() {
     var box = $('waitSeats'); box.innerHTML = '';
@@ -465,7 +475,10 @@
     if (cls) { d.tabIndex = -1; d.setAttribute('aria-hidden', 'true'); }
     d.className = 'card ' + (cls || '') + ((c.joker || RED.has(c.suit)) ? ' red' : '') + (isTrump(c) ? ' tr' : '') + (isPoint(c) ? ' pt' : '');
     if (c.joker) d.innerHTML = '<div class="r">' + (c.joker === 'B' ? '大' : '小') + '</div><div class="s">王</div>';
-    else d.innerHTML = '<div class="r">' + rankText(c) + '</div><div class="s">' + SUIT_SYM[c.suit] + '</div>';
+    else {
+      var rt = rankText(c);
+      d.innerHTML = '<div class="r' + (rt === '10' ? ' r-wide' : '') + '">' + rt + '</div><div class="s">' + SUIT_SYM[c.suit] + '</div>';
+    }
     return d;
   }
 
@@ -494,14 +507,21 @@
     return s && !s.connected ? s.name + ' 掉线，稍后由电脑代打' : '等待 ' + nameOf(seat) + ' 出牌';
   }
 
+  function syncDealerChip(seatEl, isDealer) {
+    var nr = seatEl.querySelector('.name-row') || seatEl;
+    var chip = nr.querySelector('.dealer-chip');
+    if (isDealer) {
+      if (!chip) { chip = document.createElement('span'); chip.className = 'dealer-chip'; chip.textContent = '庄'; chip.title = '庄家'; nr.appendChild(chip); }
+    } else if (chip) chip.remove();
+  }
   function renderSeat(rel) {
     var logical = (mySeat + rel) % 4;
     var seatEl = $('seat' + rel);
     var nm = seatEl.querySelector('.name');
     nm.textContent = nameOf(logical);
     nm.classList.toggle('mate', logical % 2 === mySeat % 2 && rel !== 0);
-    nm.classList.toggle('dealer', logical === view.declarerSeat && rel !== 0);
     nm.classList.toggle('offline', !!(seats[logical] && !seats[logical].connected));
+    syncDealerChip(seatEl, logical === view.declarerSeat);
     seatEl.classList.toggle('winner', !!view.trickDone && view.trickDone.winner === logical);
     seatEl.classList.toggle('turn', view.currentPlayer === logical
       && (view.phase === 'play' || view.phase === 'bury'));
@@ -514,21 +534,55 @@
     if (Array.isArray(cards)) cards.forEach(function (c) { pl.appendChild(cardEl(c, 'mini')); });
   }
 
+  function applyHandMetrics(h, rowCounts) {
+    if (!h || !h.style || !h.style.setProperty) return;
+    var isLand = document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute('data-orient') === 'landscape';
+    var vw = window.innerWidth || 390, vh = window.innerHeight || 844;
+    var isPhone = Math.min(vw, vh) < 600;
+    var perRow = Math.max.apply(null, [1].concat(rowCounts));
+    var handW = h.clientWidth || ($('board') && $('board').clientWidth) || vw;
+    var avail = Math.max(260, handW - (isLand ? 20 : 16));
+    var rawStep = perRow > 1 ? (avail / (perRow + (isLand ? 0.9 : 0.95))) : avail;
+    var step = isLand ? Math.max(18, Math.min(48, rawStep)) : Math.max(20, Math.min(46, rawStep));
+    var cw = isPhone
+      ? Math.max(36, Math.min(44, Math.round(step * 1.48)))
+      : (isLand ? Math.max(46, Math.min(72, Math.round(step * 1.82))) : Math.max(48, Math.min(64, Math.round(step * 1.84))));
+    var ch = isPhone
+      ? Math.max(54, Math.min(66, Math.round(cw * 1.44)))
+      : (isLand ? Math.max(76, Math.min(110, Math.round(cw * 1.50))) : Math.max(72, Math.min(96, Math.round(cw * 1.48))));
+    var ov = perRow > 1 ? Math.round(Math.min(-6, step - cw)) : 0;
+    var rf = isPhone ? Math.max(14, Math.min(17, Math.round(step * 0.56))) : Math.max(15, Math.min(isLand ? 24 : 22, Math.round(step * 0.66)));
+    var sf = isPhone ? Math.max(12, Math.min(15, Math.round(step * 0.50))) : Math.max(14, Math.min(isLand ? 21 : 19, Math.round(step * 0.58)));
+    h.style.setProperty('--cw', cw + 'px');
+    h.style.setProperty('--ch', ch + 'px');
+    h.style.setProperty('--ov', ov + 'px');
+    h.style.setProperty('--rf', rf + 'px');
+    h.style.setProperty('--sf', sf + 'px');
+  }
+
   var handSig = '';
-  function renderHand() {
+  function renderHand(force) {
     var h = $('hand');
     var cards = sortedHand();
-    var sig = JSON.stringify([cards.map(function (c) { return [c.id, c.suit, c.rank, c.joker, selected.has(c.id)]; }), view.level, view.trumpSuit]);
-    if (sig === handSig && h.children.length === cards.length) return;
+    var isLand = document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute('data-orient') === 'landscape';
+    var sig = JSON.stringify([isLand, window.innerWidth, window.innerHeight, cards.map(function (c) { return [c.id, c.suit, c.rank, c.joker, selected.has(c.id)]; }), view.level, view.trumpSuit]);
+    if (!force && sig === handSig) return;
     handSig = sig;
     h.innerHTML = '';
-    cards.forEach(function (c) {
-      var el = cardEl(c);
-      var isSel = selected.has(c.id);
-      if (isSel) el.classList.add('sel');
-      el.setAttribute('aria-pressed', isSel ? 'true' : 'false');
-      el.onclick = function () { toggleCard(c.id); };
-      h.appendChild(el);
+    var rows = (isLand || cards.length <= 8) ? [cards] : [cards.slice(0, Math.ceil(cards.length / 2)), cards.slice(Math.ceil(cards.length / 2))];
+    applyHandMetrics(h, rows.map(function (r) { return r.length; }));
+    rows.forEach(function (list) {
+      if (!list.length) return;
+      var rowEl = document.createElement('div'); rowEl.className = 'hand-row';
+      list.forEach(function (c) {
+        var el = cardEl(c);
+        var isSel = selected.has(c.id);
+        if (isSel) el.classList.add('sel');
+        el.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+        el.onclick = function () { toggleCard(c.id); };
+        rowEl.appendChild(el);
+      });
+      h.appendChild(rowEl);
     });
   }
 
@@ -589,15 +643,30 @@
     [1, 2, 3].forEach(renderSeat);
     var seat0 = $('seat0');
     var mine = shownOf(mySeat);
+    var myDealer = view.declarerSeat === mySeat;
+    syncDealerChip(seat0, myDealer);
     seat0.classList.toggle('winner', !!view.trickDone && view.trickDone.winner === mySeat);
-    seat0.style.display = Array.isArray(mine) && mine.length ? 'block' : 'none';
+    seat0.style.display = (myDealer || (Array.isArray(mine) && mine.length)) ? 'block' : 'none';
     var pl = seat0.querySelector('.played'); pl.innerHTML = '';
     if (Array.isArray(mine)) mine.forEach(function (c) { pl.appendChild(cardEl(c, 'mini')); });
 
     $('lvlYou').textContent = levelText(view.teamLevels[mySeat % 2]);
     $('lvlOpp').textContent = levelText(view.teamLevels[(mySeat + 1) % 2]);
-    $('statYou').classList.toggle('cg-stat-on', view.level === view.teamLevels[mySeat % 2]);
-    $('statOpp').classList.toggle('cg-stat-on', view.level === view.teamLevels[(mySeat + 1) % 2]);
+    $('statYou').classList.toggle('cg-stat-on', view.declarerTeam === mySeat % 2);
+    $('statOpp').classList.toggle('cg-stat-on', view.declarerTeam === (mySeat + 1) % 2);
+    var ht = $('hudTrump'), hp = $('hudPts');
+    if (ht) {
+      var ts = view.trumpSuit;
+      var hasSuit = ts && ts !== 'NT';
+      ht.textContent = !ts ? '—' : (ts === 'NT' ? '无主' : SUIT_SYM[ts]);
+      ht.title = !ts ? '未亮主' : (ts === 'NT' ? '无主' : SUIT_NAME[ts]);
+      ht.classList.toggle('red', !!(hasSuit && RED.has(ts)));
+      ht.classList.toggle('accent', !(hasSuit && RED.has(ts)));
+    }
+    if (hp && view.teamPoints) {
+      var def = 1 - view.declarerTeam;
+      hp.textContent = '' + (view.teamPoints[def] || 0);
+    }
 
     var center = $('center-hint');
     var myTurn = view.phase === 'play' && view.currentPlayer === mySeat;
@@ -703,7 +772,7 @@
     if (r.bonus || r.penaltyDef || r.penaltyDealer) sum += ' = <b>' + r.defPoints + '</b>';
     var body = '<div style="font-family:var(--font-body);font-size:13px;line-height:1.9;color:var(--ink)">' + sum + '<br>'
       + '底牌：' + ((view.kitty || []).map(cardName).join(' ') || '无') + '<br>'
-      + '级别：你方 ' + levelText(r.teamLevels[mySeat % 2]) + ' · 对方 ' + levelText(r.teamLevels[(mySeat + 1) % 2]);
+      + '级别：我方 ' + levelText(r.teamLevels[mySeat % 2]) + ' · 对方 ' + levelText(r.teamLevels[(mySeat + 1) % 2]);
     if (!r.gameOver) body += '<br>下局庄家：' + esc(r.declarerSeat === mySeat ? '你' : nameOf(r.declarerSeat));
     body += '</div>' + GameLog.dealActions('../');
     CardTableUI.showOverlay(title, body, function () {
@@ -715,7 +784,8 @@
 
   /* ---------- 事件绑定 ---------- */
   $('theme-toggle').onclick = function () { Theme.toggle(); syncThemeIcon(); };
-  $('orient-toggle').onclick = function () { Orient.cycle(); };
+  $('orient-toggle').onclick = function () { Orient.cycle(); if (view) renderHand(true); };
+  window.addEventListener('resize', function () { if (view) renderHand(true); });
   $('sound-toggle').onclick = function () { OnlineSound.toggleMute(); };
   $('replay-btn').onclick = function () { ReplayView.open({ game: 'shengji', remote: screen === 'lobby' ? null : roomRecords }); };
   $('btnCreate').onclick = function () { act({ type: 'create', game: 'shengji', name: net.rememberName(), hidden: $('chkHidden').checked }); };

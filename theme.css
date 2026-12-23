@@ -121,8 +121,8 @@ body {
 .cg-tracker b { color: var(--accent); font-weight: 700; }
 .seat .void-badge {
   margin-top: 4px; display: inline-flex;
-  font-family: var(--font-body); font-size: 10px; font-weight: 700; color: var(--card-red);
-  background: rgba(0,0,0,.35); border: 1px solid rgba(229,72,77,.55); border-radius: 9px; padding: 2px 8px;
+  font-family: var(--font-body); font-size: 11.5px; font-weight: 700; color: #ff9c96;
+  background: rgba(0,0,0,.42); border: 1px solid rgba(229,72,77,.65); border-radius: 9px; padding: 2px 8px;
 }
 .cg-ladder { display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; margin: 10px auto 2px; max-width: 280px; }
 .cg-ladder span { padding: 2px 7px; border: 1px solid var(--panel-edge); border-radius: 8px; font-size: 11px; font-family: var(--font-body); color: var(--sub); }
@@ -147,21 +147,63 @@ body {
 .cg-center-bar { width: 84px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.12); margin: 6px auto 0; overflow: hidden; }
 .cg-center-bar > div { height: 100%; background: var(--accent); transition: width .13s linear; }
 
-.seat { position: absolute; text-align: center; z-index: 4; }
-.seat .name {
-  font-family: var(--font-body); font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 11px;
-  background: var(--chip-bg); color: var(--ink); display: inline-block; white-space: nowrap;
+.cg-info:empty, .cg-event:empty, .cg-tracker:empty { display: none; }
+
+/* ---------- compact 4-stat top HUD (Shengji 我方/对方/叫主/得分) ---------- */
+.cg-hud {
+  flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 2px;
+  background: rgba(5, 18, 28, .62); border: 1px solid var(--panel-edge);
+  border-radius: 14px; padding: 4px 10px; box-shadow: 0 4px 14px rgba(0,0,0,.28);
+  min-width: 0; max-width: 560px; margin: 0 auto;
 }
-.seat .name.dealer::after { content: " 庄"; color: var(--accent); }
-.seat.turn .name { background: var(--turn-bg); color: var(--turn-ink); box-shadow: 0 0 12px var(--accent); }
-.seat .count { font-family: var(--font-body); font-size: 10.5px; color: var(--sub); margin-top: 3px; }
+.cg-hud-item {
+  flex: 1 1 0; display: flex; align-items: baseline; justify-content: center; gap: 4px;
+  padding: 2px 6px; border-radius: 9px; white-space: nowrap; min-width: 0;
+  border: 1px solid transparent;
+}
+.cg-hud-item.on, .cg-hud-item.cg-stat-on {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: var(--accent);
+}
+.cg-hud-lbl { font-family: var(--font-body); font-size: 11px; color: var(--sub); font-weight: 500; }
+.cg-hud-item.on .cg-hud-lbl, .cg-hud-item.cg-stat-on .cg-hud-lbl { color: var(--accent); font-weight: 700; }
+.cg-hud-val { font-family: var(--font-rank); font-size: 16px; font-weight: 800; color: var(--ink); line-height: 1.1; }
+.cg-hud-item.on .cg-hud-val, .cg-hud-item.cg-stat-on .cg-hud-val, .cg-hud-val.accent { color: var(--accent); }
+.cg-hud-val.red { color: #ff6b63; }
+.cg-hud-sep { width: 1px; height: 16px; background: rgba(255,255,255,.14); flex: 0 0 auto; }
+.cg-header.cg-header-hud { flex-wrap: wrap; row-gap: 5px; }
+.cg-header.cg-header-hud .cg-hud { order: 10; flex: 1 0 100%; max-width: 540px; }
+[data-orient="landscape"] .cg-header.cg-header-hud { flex-wrap: nowrap; }
+[data-orient="landscape"] .cg-header.cg-header-hud .cg-hud { order: 0; flex: 1 1 auto; max-width: 520px; }
+.cg-header.cg-header-hud .cg-header-icons { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+.cg-header.cg-header-hud .cg-spacer { flex: 1 1 auto; }
+[data-orient="landscape"] .cg-header.cg-header-hud .cg-spacer { display: none; }
+
+.seat { position: absolute; text-align: center; z-index: 4; }
+.seat .name-row { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.seat .name {
+  font-family: var(--font-body); font-size: 15px; font-weight: 700; padding: 5px 13px; border-radius: 14px;
+  background: rgba(0,0,0,.42); color: var(--ink); display: inline-block; white-space: nowrap;
+  border: 1px solid rgba(255,255,255,.12); line-height: 1.2;
+}
+.seat .dealer-chip {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 50%;
+  background: linear-gradient(135deg, #ffe07d, #e3a72b); color: #2b1d00;
+  font-family: var(--font-body); font-size: 13px; font-weight: 900; line-height: 1;
+  box-shadow: 0 0 0 2px rgba(255,255,255,.45), 0 3px 8px rgba(0,0,0,.45);
+  flex: 0 0 auto;
+}
+.seat.turn .name { background: var(--turn-bg); color: var(--turn-ink); border-color: var(--accent); box-shadow: 0 0 12px var(--accent); }
+.seat .count { font-family: var(--font-body); font-size: 13px; font-weight: 600; color: rgba(251,245,232,.86); margin-top: 3px; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+[data-theme="B"] .seat .count { color: rgba(237,239,243,.82); }
 .seat .decl-badge {
   margin-top: 4px; display: inline-flex; align-items: center; gap: 3px;
-  font-family: var(--font-body); font-size: 10.5px; font-weight: 700; color: var(--accent);
-  background: rgba(0,0,0,.4); border: 1px solid var(--accent); border-radius: 9px; padding: 2px 8px;
+  font-family: var(--font-body); font-size: 11.5px; font-weight: 700; color: var(--accent);
+  background: rgba(0,0,0,.45); border: 1px solid var(--accent); border-radius: 10px; padding: 2px 9px;
   box-shadow: 0 0 8px var(--accent-soft);
 }
-.seat .decl-badge.red { color: var(--card-red); }
+.seat .decl-badge.red { color: #ff7b74; border-color: rgba(255,123,116,.65); }
 
 /* base shape works unmodified for Guandan (.played nests inside .seat, normal flow,
    mini cards appended directly as children); Shengji overrides flex-direction:column
@@ -211,20 +253,35 @@ body {
    one; :first-child (the overall first card) resets to 0 so the fan doesn't start off-center.
    Landscape: one fanned, overlapping, horizontally-scrolling row (there's enough width there for
    that to actually work, and it reads better than a wrapped grid at that aspect). */
-#hand-area { flex: 0 0 auto; background: linear-gradient(to top, rgba(0,0,0,.4), transparent); padding-bottom: max(4px, env(safe-area-inset-bottom, 0px)); }
+#hand-area { flex: 0 0 auto; background: linear-gradient(to top, rgba(0,0,0,.46), transparent); padding-bottom: max(4px, env(safe-area-inset-bottom, 0px)); }
 #hand {
-  display: flex; flex-wrap: wrap; overflow: visible; align-items: flex-start;
-  justify-content: center; padding: 14px 14px 4px; gap: 10px 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  overflow: visible; padding: 14px 8px 4px; gap: 6px; width: 100%;
 }
-#hand .card { width: 50px; height: 73px; font-size: 15px; padding: 6px 0 0 7px; margin-left: -24px; transition: transform .12s, box-shadow .12s; cursor: pointer; border-color: rgba(0,0,0,.38); box-shadow: 0 2px 5px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.28); }
+.hand-row {
+  display: flex; flex-wrap: nowrap; align-items: flex-end; justify-content: center;
+  width: 100%; overflow: visible;
+}
+#hand .card {
+  width: var(--cw, 54px); height: var(--ch, 84px);
+  font-size: var(--rf, 18px); padding: 5px 0 0 4px;
+  margin-left: var(--ov, -24px);
+  transition: transform .12s, box-shadow .12s; cursor: pointer;
+  border-color: rgba(0,0,0,.42); border-width: 1px;
+  box-shadow: 0 2px 6px rgba(0,0,0,.48), inset 0 0 0 1px rgba(255,255,255,.32);
+}
 #hand .card:first-child { margin-left: 0; }
-#hand .card .r { font-size: 17px; } #hand .card .s { font-size: 15px; }
-#hand .card.sel { transform: translateY(var(--card-lift)); box-shadow: 0 12px 22px -8px var(--accent), 0 0 0 2px var(--accent); }
+#hand .card .r { font-size: var(--rf, 18px); font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
+#hand .card .r.r-wide { font-size: calc(var(--rf, 18px) * 0.84); letter-spacing: -0.1em; }
+#hand .card .s { font-size: var(--sf, 16px); line-height: 1.05; margin-top: 2px; }
+#hand .card.sel { transform: translateY(var(--card-lift)); box-shadow: 0 12px 22px -8px var(--accent), 0 0 0 2px var(--accent); z-index: 6; }
 [data-orient="landscape"] #hand {
-  flex-wrap: nowrap; overflow-x: auto; overflow-y: visible; align-items: flex-end; gap: 0;
-  padding: 18px 10px 4px; -ms-overflow-style: none; scrollbar-width: none;
+  flex-direction: row; flex-wrap: nowrap; overflow: visible; align-items: flex-end; gap: 0;
+  padding: 18px 10px 4px;
 }
-[data-orient="landscape"] #hand::-webkit-scrollbar { display: none; }
+[data-orient="landscape"] #hand .hand-row {
+  flex-wrap: nowrap; align-items: flex-end; justify-content: center; width: 100%;
+}
 [data-orient="landscape"] #hand .card:first-child { margin-left: 0; }
 
 /* ---------- suit palette (Shengji 亮主/反主) ---------- */
@@ -295,27 +352,27 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
    landscape/portrait regardless of the physical viewport -- e.g. to preview/use landscape on
    a desktop browser without having anything to physically rotate. Plain attribute selectors
    (not @media) so the forced state and the real-device state render identically either way. */
-[data-orient="landscape"] #hand .card { width: 44px; height: 64px; margin-left: -18px; }
-[data-orient="landscape"] #hand .card .r { font-size: 15px; } [data-orient="landscape"] #hand .card .s { font-size: 13px; }
-[data-orient="landscape"] .mini { width: 27px; height: 38px; }
-[data-orient="landscape"] .seat#seat1 { right: 4%; }
-[data-orient="landscape"] .seat#seat3 { left: 4%; }
+[data-orient="landscape"] .mini { width: 29px; height: 42px; }
+[data-orient="landscape"] .seat .name { font-size: 16px; padding: 5px 15px; }
+[data-orient="landscape"] .seat .count { font-size: 13.5px; }
+[data-orient="landscape"] .seat#seat1 { right: 3%; }
+[data-orient="landscape"] .seat#seat3 { left: 3%; }
 /* Compact secondary bands in landscape, while preserving touch targets and a usable table.
    On short viewports the board scrolls instead of letting seats and played cards collapse. */
-[data-orient="landscape"] .cg-header { padding: 6px 10px 3px; gap: 6px; }
-[data-orient="landscape"] .cg-icon-btn { width: 44px; height: 44px; font-size: 13px; }
-[data-orient="landscape"] .cg-table { flex-basis: 200px; min-height: 200px; }
-[data-orient="landscape"] .cg-info { padding: 0 12px 3px; min-height: 0; font-size: 11px; }
-[data-orient="landscape"] .cg-coach { min-height: 24px; margin-bottom: 1px; padding: 4px 10px; font-size: 10.5px; }
-[data-orient="landscape"] .cg-event { min-height: 13px; padding-bottom: 1px; font-size: 9px; }
+[data-orient="landscape"] .cg-header { padding: 5px 10px 2px; gap: 6px; }
+[data-orient="landscape"] .cg-icon-btn { width: 40px; height: 40px; font-size: 13px; }
+[data-orient="landscape"] .cg-table { flex-basis: 170px; min-height: 170px; }
+[data-orient="landscape"] .cg-info { padding: 0 12px 2px; min-height: 0; font-size: 11px; }
+[data-orient="landscape"] .cg-coach { min-height: 22px; margin-bottom: 1px; padding: 3px 10px; font-size: 10.5px; }
+[data-orient="landscape"] .cg-event { min-height: 0; padding-bottom: 1px; font-size: 9px; }
 [data-orient="landscape"] .cg-phase { padding-bottom: 2px; }
 [data-orient="landscape"] #hand-area { padding-bottom: max(2px, env(safe-area-inset-bottom, 0px)); }
-[data-orient="landscape"] #hand { padding: 10px 10px 2px; }
+[data-orient="landscape"] #hand { padding: 14px 10px 2px; }
 [data-orient="landscape"] .cg-palette { padding: 2px 12px 0; }
 [data-orient="landscape"] .cg-palette-hint { margin-bottom: 3px; }
-[data-orient="landscape"] .suitTile { width: 42px; height: 52px; }
-[data-orient="landscape"] .suitTile .tt-s { font-size: 19px; }
-[data-orient="landscape"] #controls { padding: 4px 12px 8px; gap: 6px; }
+[data-orient="landscape"] .suitTile { width: 46px; height: 52px; }
+[data-orient="landscape"] .suitTile .tt-s { font-size: 20px; }
+[data-orient="landscape"] #controls { padding: 4px 12px 6px; gap: 6px; }
 [data-orient="landscape"] #controls button { padding: 6px 12px; font-size: 12.5px; }
 
 /* Phone widths: six 44px icons + the level chips are wider than the screen (Guandan reached
@@ -338,9 +395,22 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
      a shrink-to-fit size -- without an explicit width it collapses to 0 and every child's
      %-based left/right/top collapses with it. #hand-area needs it too since #hand can
      shrink-to-fit arbitrarily wide (overflow-x:auto over many unwrapped cards). */
-  .cg-header, .cg-info, #hand-area, .cg-table { width: 100%; max-width: 520px; margin-left: auto; margin-right: auto; }
+  .cg-header, .cg-info, #hand-area, .cg-table { width: 100%; max-width: 560px; margin-left: auto; margin-right: auto; }
   [data-orient="landscape"] .cg-header, [data-orient="landscape"] .cg-info,
-  [data-orient="landscape"] #hand-area, [data-orient="landscape"] .cg-table { max-width: 900px; }
+  [data-orient="landscape"] #hand-area, [data-orient="landscape"] .cg-table { max-width: min(1180px, 100%); }
+  .played .mini { width: 42px; height: 60px; font-size: 16px; padding: 4px 0 0 5px; border-radius: 9px; }
+  .played .mini .r { font-size: 17px; font-weight: 800; line-height: 1; }
+  .played .mini .r.r-wide { font-size: 14.5px; letter-spacing: -0.08em; }
+  .played .mini .s { font-size: 15px; line-height: 1.05; margin-top: 1px; }
+  .played-row { gap: 3px; }
+  .cg-badge { font-size: 12px; padding: 3px 10px; }
+}
+@media (min-width: 1000px) {
+  .played .mini { width: 48px; height: 70px; font-size: 18px; padding: 5px 0 0 6px; border-radius: 10px; }
+  .played .mini .r { font-size: 20px; }
+  .played .mini .r.r-wide { font-size: 17px; }
+  .played .mini .s { font-size: 17px; }
+  .played-row { gap: 4px; }
 }
 
 /* ---------- home / landing (index.html) ---------- */

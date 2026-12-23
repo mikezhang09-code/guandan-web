@@ -13,32 +13,55 @@
 <style>
   /* 本文件只保留座位/牌堆的具体坐标, 以及本页独有的结构(出牌区独立于座位、按列堆叠卡牌+徽标)。
      视觉 token 与共用组件样式都在 theme.css 里。 */
-  #seat2 { top:6px; left:50%; transform:translateX(-50%); }
-  #seat1 { top:37%; right:6%; transform:translateY(-50%); }
-  #seat3 { top:37%; left:6%; transform:translateY(-50%); }
-  #seat0 { bottom:3%; left:50%; transform:translateX(-50%); }
+  #seat2 { top: 4px; left: 50%; transform: translateX(-50%); }
+  #seat1 { top: 38%; right: 4%; transform: translateY(-50%); }
+  #seat3 { top: 38%; left: 4%; transform: translateY(-50%); }
+  #seat0 { bottom: 2px; left: 50%; transform: translateX(-50%); }
+  #seat0 .name { display: none; }
   /* 出牌区集中到牌桌中央(各家朝中间打), 独立于座位定位; 按列堆叠: 牌行在上, 徽标(当前最大/赢墩)在下 */
-  .played { position:absolute; flex-direction:column; align-items:center; max-width:min(230px,42vw); }
-  #play2 { top:20%; left:50%; transform:translateX(-50%); }
-  #play0 { bottom:22%; left:50%; transform:translateX(-50%); }
-  #play1 { top:46%; right:13%; transform:translateY(-50%); }
-  #play3 { top:46%; left:13%; transform:translateY(-50%); }
-  .cg-ov-btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  .played { position: absolute; flex-direction: column; align-items: center; max-width: min(240px, 44vw); }
+  @media (min-width: 700px) {
+    .played { max-width: min(360px, 38vw); }
+  }
+  @media (min-width: 1000px) {
+    .played { max-width: min(440px, 40vw); }
+  }
+  #play2 { top: 20%; left: 50%; transform: translateX(-50%); }
+  #play0 { bottom: 18%; left: 50%; transform: translateX(-50%); }
+  #play1 { top: 46%; right: 15%; transform: translateY(-50%); }
+  #play3 { top: 46%; left: 15%; transform: translateY(-50%); }
+  [data-orient="landscape"] #play2 { top: 22%; }
+  [data-orient="landscape"] #play0 { bottom: 16%; }
+  [data-orient="landscape"] #play1 { right: 14%; }
+  [data-orient="landscape"] #play3 { left: 14%; }
+  /* 简洁布局: 顶部 HUD 已显示 我方/对方/主牌/得分, 去掉多余提示/事件/记牌条让牌桌更清爽 */
+  #infoLine, #coachLine, #eventLine, #tracker { display: none; }
+  .cg-phase.is-play { display: none; }
+  .cg-ov-btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 </style>
 </head>
 <body>
 <div id="board">
-  <header class="cg-header">
-    <a class="cg-icon-btn" href="index.html" aria-label="返回">‹</a>
-    <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
-    <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
-    <button class="cg-icon-btn" id="sound-toggle" type="button" aria-label="切换声音"></button>
-    <button class="cg-icon-btn" id="report-btn" type="button" aria-label="这手 AI 出得不对：导出当前局面" title="这手不对？导出当前局面">⚑</button>
-    <button class="cg-icon-btn" id="stats-btn" type="button" aria-label="战绩与牌局回看" title="战绩与牌局回看">📊</button>
-    <h1 class="cg-title">升级 · 拖拉机</h1>
-    <div class="cg-stats">
-      <div class="cg-stat"><span class="cg-stat-lbl">主牌</span><span class="cg-stat-val" id="chipTrump">—</span></div>
-      <div class="cg-stat"><span class="cg-stat-lbl">打</span><span class="cg-stat-val" id="chipLevel">2</span></div>
+  <header class="cg-header cg-header-hud">
+    <div class="cg-header-icons">
+      <a class="cg-icon-btn" href="index.html" aria-label="返回">‹</a>
+      <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
+      <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
+    </div>
+    <div class="cg-hud" aria-label="对局信息">
+      <div class="cg-hud-item" id="hudYouBox"><span class="cg-hud-lbl">我方</span><span class="cg-hud-val" id="hudYou">2</span></div>
+      <div class="cg-hud-sep"></div>
+      <div class="cg-hud-item" id="hudOppBox"><span class="cg-hud-lbl">对方</span><span class="cg-hud-val" id="hudOpp">2</span></div>
+      <div class="cg-hud-sep"></div>
+      <div class="cg-hud-item"><span class="cg-hud-lbl">叫主</span><span class="cg-hud-val accent" id="hudTrump">—</span></div>
+      <div class="cg-hud-sep"></div>
+      <div class="cg-hud-item"><span class="cg-hud-lbl">得分</span><span class="cg-hud-val accent" id="hudPts">0</span></div>
+    </div>
+    <div class="cg-spacer"></div>
+    <div class="cg-header-icons">
+      <button class="cg-icon-btn" id="sound-toggle" type="button" aria-label="切换声音"></button>
+      <button class="cg-icon-btn" id="report-btn" type="button" aria-label="这手 AI 出得不对：导出当前局面" title="这手不对？导出当前局面">⚑</button>
+      <button class="cg-icon-btn" id="stats-btn" type="button" aria-label="战绩与牌局回看" title="战绩与牌局回看">📊</button>
     </div>
   </header>
   <div class="cg-info" id="infoLine"></div>
@@ -52,10 +75,10 @@
 
   <div class="cg-table">
     <div class="cg-center" id="center-hint"></div>
-    <div class="seat" id="seat2"><span class="name">对家(队友)</span><div class="count"></div></div>
-    <div class="seat" id="seat1"><span class="name">右家</span><div class="count"></div></div>
-    <div class="seat" id="seat3"><span class="name">左家</span><div class="count"></div></div>
-    <div class="seat" id="seat0"></div>
+    <div class="seat" id="seat2"><div class="name-row"><span class="name">对家</span></div><div class="count"></div></div>
+    <div class="seat" id="seat1"><div class="name-row"><span class="name">右家</span></div><div class="count"></div></div>
+    <div class="seat" id="seat3"><div class="name-row"><span class="name">左家</span></div><div class="count"></div></div>
+    <div class="seat" id="seat0"><div class="name-row"><span class="name">你</span></div></div>
     <!-- 出牌区: 集中在牌桌中央 -->
     <div class="played" id="play2"></div>
     <div class="played" id="play1"></div>
@@ -277,7 +300,7 @@ function levelLadderHtmlSj(){
     let cls=''; if(teamLevels[0]===v) cls=' class="on-you"'; else if(teamLevels[1]===v) cls=' class="on-opp"';
     out+='<span'+cls+'>'+rankText({rank:v})+'</span>';
   }
-  return out+'</div><div>高亮为当前级别（你方优先）</div>';
+  return out+'</div><div>高亮为当前级别（我方优先）</div>';
 }
 
 function buildSeq(){ SEQ=[]; SEQIDX={}; for(let r=2;r<=14;r++) if(r!==level) SEQ.push(r);
@@ -455,14 +478,25 @@ function cardEl(c,cls){ const d=document.createElement('button'); d.type='button
   d.setAttribute('aria-label', c.joker ? (c.joker==='B'?'大王':'小王') : `${rankText(c)}${SUIT_SYM[c.suit]}`);
   d.className='card '+(cls||'')+((c.joker||RED.has(c.suit))?' red':'')+(isTrump(c)?' tr':'')+(pts(c)?' pt':'');
   if(c.joker) d.innerHTML=`<div class="r">${c.joker==='B'?'大':'小'}</div><div class="s">王</div>`;
-  else d.innerHTML=`<div class="r">${rankText(c)}</div><div class="s">${SUIT_SYM[c.suit]}</div>`;
+  else {
+    const rt=rankText(c);
+    d.innerHTML=`<div class="r${rt==='10'?' r-wide':''}">${rt}</div><div class="s">${SUIT_SYM[c.suit]}</div>`;
+  }
   return d; }
 function trickPointsSoFar(){ let s=0; trick.forEach(t=>t.cards.forEach(c=>s+=pts(c))); return s; }
 function renderSeat(i, leader){ const seat=document.getElementById('seat'+i), p=players[i];
-  seat.classList.toggle('turn', phase==='play'&&trickOrder[turnPos]===i&&!gameOver);
+  const isTurn = phase==='play'&&trickOrder[turnPos]===i&&!gameOver;
+  const isDealer = i===declarerSeat;
+  seat.classList.toggle('turn', isTurn);
+  seat.classList.toggle('is-dealer', isDealer);
+  const nameRow=seat.querySelector('.name-row');
   const nm=seat.querySelector('.name');
   if(nm){
-    nm.classList.toggle('dealer', i===declarerSeat);
+    nm.classList.toggle('dealer', isDealer);
+    let dchip=seat.querySelector('.dealer-chip');
+    if(isDealer){
+      if(!dchip){ dchip=document.createElement('span'); dchip.className='dealer-chip'; dchip.textContent='庄'; dchip.title='庄家'; (nameRow||seat).appendChild(dchip); }
+    } else if(dchip) dchip.remove();
     let db=seat.querySelector('.decl-badge');
     if(declaration && declaration.seat===i){
       if(!db){ db=document.createElement('div'); db.className='decl-badge'; seat.appendChild(db); }
@@ -494,14 +528,58 @@ function renderSeat(i, leader){ const seat=document.getElementById('seat'+i), p=
       pl.appendChild(b);
     }
   } }
+function applyHandMetrics(h, rowCounts){
+  if(!h || !h.style || !h.style.setProperty) return;
+  const isLand = document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute('data-orient')==='landscape';
+  const vw = (typeof window!=='undefined' && window.innerWidth) || 390;
+  const vh = (typeof window!=='undefined' && window.innerHeight) || 844;
+  const isPhone = Math.min(vw, vh) < 600;
+  const perRow = Math.max(1, ...rowCounts);
+  const handW = h.clientWidth || (document.getElementById('board')?.clientWidth) || vw;
+  const avail = Math.max(260, handW - (isLand ? 20 : 16));
+  const rawStep = perRow>1 ? (avail / (perRow + (isLand ? 0.9 : 0.95))) : avail;
+  const step = isLand ? Math.max(18, Math.min(48, rawStep)) : Math.max(20, Math.min(46, rawStep));
+  const cw = isPhone
+    ? Math.max(36, Math.min(44, Math.round(step * 1.48)))
+    : (isLand
+      ? Math.max(46, Math.min(72, Math.round(step * 1.82)))
+      : Math.max(48, Math.min(64, Math.round(step * 1.84))));
+  const ch = isPhone
+    ? Math.max(54, Math.min(66, Math.round(cw * 1.44)))
+    : (isLand
+      ? Math.max(76, Math.min(110, Math.round(cw * 1.50)))
+      : Math.max(72, Math.min(96, Math.round(cw * 1.48))));
+  const ov = perRow>1 ? Math.round(Math.min(-6, step - cw)) : 0;
+  const rf = isPhone
+    ? Math.max(14, Math.min(17, Math.round(step * 0.56)))
+    : Math.max(15, Math.min(isLand ? 24 : 22, Math.round(step * 0.66)));
+  const sf = isPhone
+    ? Math.max(12, Math.min(15, Math.round(step * 0.50)))
+    : Math.max(14, Math.min(isLand ? 21 : 19, Math.round(step * 0.58)));
+  h.style.setProperty('--cw', cw+'px');
+  h.style.setProperty('--ch', ch+'px');
+  h.style.setProperty('--ov', ov+'px');
+  h.style.setProperty('--rf', rf+'px');
+  h.style.setProperty('--sf', sf+'px');
+}
 function renderHand(){ const h=document.getElementById('hand');
   const focusedId=document.activeElement && document.activeElement.closest && document.activeElement.closest('#hand')
     ? document.activeElement.dataset.cardId : null;
   h.innerHTML='';
-  players[0].hand.forEach(c=>{ const el=cardEl(c); const isSelected=selected.has(c.id);
-    if(isSelected) el.classList.add('sel'); el.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-    el.dataset.cardId=c.id;
-    el.onclick=()=>toggleCard(c.id); el.ondblclick=()=>selectMateGroupSj(c.id); h.appendChild(el); });
+  if(!players[0]) return;
+  const cards=players[0].hand;
+  const isLand = !!(document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute('data-orient')==='landscape');
+  const rows = (isLand || cards.length<=8) ? [cards] : [cards.slice(0, Math.ceil(cards.length/2)), cards.slice(Math.ceil(cards.length/2))];
+  applyHandMetrics(h, rows.map(r=>r.length));
+  rows.forEach(list=>{
+    if(!list.length) return;
+    const rowEl=document.createElement('div'); rowEl.className='hand-row';
+    list.forEach(c=>{ const el=cardEl(c); const isSelected=selected.has(c.id);
+      if(isSelected) el.classList.add('sel'); el.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+      el.dataset.cardId=c.id;
+      el.onclick=()=>toggleCard(c.id); el.ondblclick=()=>selectMateGroupSj(c.id); rowEl.appendChild(el); });
+    h.appendChild(rowEl);
+  });
   if(focusedId){ const next=h.querySelector(`[data-card-id="${focusedId}"]`); if(next) next.focus({preventScroll:true}); }
 }
 function renderAll(){
@@ -516,9 +594,7 @@ function renderTrackerSj(){
   const smallLeft=inHands.filter(c=>c.joker==='S').length;
   const trumpLeft=inHands.filter(isTrump).length;
   const ptsLeft=inHands.reduce((s,c)=>s+pts(c),0);
-  const def=1-declarerTeam;
-  const history=recentTricksSj.length ? `<br>最近：${recentTricksSj.map(t=>`${NAMES[t.winner]} +${t.points}分`).join(' / ')}` : '';
-  el.innerHTML=`大王还剩 <b>${bigLeft}</b> · 小王 <b>${smallLeft}</b> · 主牌共 <b>${trumpLeft}</b> · 剩余分牌 <b>${ptsLeft}</b> 分 · 闲家 <b>${teamPoints[def]}/80</b>${history}<br>主牌大小：大王＞小王＞主级＞副级＞主牌A…3`;
+  el.innerHTML=`余：大王 <b>${bigLeft}</b> · 小王 <b>${smallLeft}</b> · 主牌 <b>${trumpLeft}</b> · 分牌 <b>${ptsLeft}</b>`;
 }
 function comboNameSj(c){
   if(!c) return '？';
@@ -563,6 +639,7 @@ function renderPhase(){
   const line=document.getElementById('phaseLine'); if(!line) return;
   const order=['deal','declare','bury','play'];
   const current=phase==='deal' && dealIdx>=100 ? 'declare' : phase;
+  line.classList.toggle('is-play', phase==='play' && !gameOver);
   line.querySelectorAll('[data-phase]').forEach((el,i)=>{
     const at=order.indexOf(el.dataset.phase), now=order.indexOf(current);
     el.classList.toggle('active', el.dataset.phase===current);
@@ -591,9 +668,22 @@ function renderGuidance(){
   }
 }
 function renderStatus(){ const def=1-declarerTeam;
-  const tName = trumpSuit ? (trumpSuit==='NT'?'无主':SUIT_NAME[trumpSuit]) : '—';  // 发牌中的状态已在 infoLine 单独说明, 表头小格只需简洁占位
-  document.getElementById('chipTrump').textContent = tName;
-  document.getElementById('chipLevel').textContent = rankText({rank:level});
+  const tName = trumpSuit ? (trumpSuit==='NT'?'无主':SUIT_NAME[trumpSuit]) : '—';
+  const hudYou=document.getElementById('hudYou'), hudOpp=document.getElementById('hudOpp');
+  const hudTrump=document.getElementById('hudTrump'), hudPts=document.getElementById('hudPts');
+  if(hudYou) hudYou.textContent = rankText({rank:teamLevels[0]});
+  if(hudOpp) hudOpp.textContent = rankText({rank:teamLevels[1]});
+  const youBox=document.getElementById('hudYouBox'), oppBox=document.getElementById('hudOppBox');
+  if(youBox) youBox.classList.toggle('on', declarerTeam===0);
+  if(oppBox) oppBox.classList.toggle('on', declarerTeam===1);
+  if(hudTrump){
+    const hasSuit = trumpSuit && trumpSuit!=='NT';
+    hudTrump.textContent = !trumpSuit ? '—' : (trumpSuit==='NT' ? '无主' : SUIT_SYM[trumpSuit]);
+    hudTrump.title = tName;
+    hudTrump.classList.toggle('red', !!(hasSuit && RED.has(trumpSuit)));
+    hudTrump.classList.toggle('accent', !(hasSuit && RED.has(trumpSuit)));
+  }
+  if(hudPts) hudPts.textContent = '' + (teamPoints[def]||0);
   let info;
   if(phase==='deal'){
     if(dealIdx<100) info = `发牌中 ${dealIdx}/100 · ` + (declaration ? `${NAMES[declaration.seat]}亮${tName}，可反主` : '摸到级牌/王对即可亮主');
@@ -618,12 +708,6 @@ function renderCenter(){
       `<div class="cg-center-lbl">${dealing?('发牌 '+dealIdx+'/100')
         :(declaration?(NAMES[declaration.seat]+' 亮主 · 还可反主 '+left+'s'):('无人亮主 · '+left+'s'))}</div>`+
       `<div class="cg-center-bar"><div style="width:${bar}%"></div></div>`;
-  } else if(phase==='play' && !gameOver){
-    const def=1-declarerTeam, v=teamPoints[def];
-    c.className='cg-center';
-    c.innerHTML = `<div class="cg-center-lbl">闲家得分</div>`+
-      `<div style="font-family:var(--font-rank);font-weight:700;font-size:22px;color:var(--accent);">${v}</div>`+
-      `<div class="cg-center-bar" style="width:78px;margin:4px auto 0;"><div style="width:${Math.min(100,v/80*100)}%"></div></div>`;
   } else {
     c.className='cg-center cg-center-watermark'; c.textContent='升级 · 拖拉机';
   } }
@@ -1601,7 +1685,7 @@ function endDeal(){
   const penDef=throwPenalty[def], penDec=throwPenalty[declarerTeam];
   d=Math.max(0, d-penDef)+penDec;                 // 甩牌罚分: 闲家甩失败扣闲家分, 庄家甩失败加给闲家
   const dealLevel=level; let body, title, win=false;
-  body=`闲家(${def===0?'你方':'对方'})得分：<b>${teamPoints[def]}</b>`+
+  body=`闲家(${def===0?'我方':'对方'})得分：<b>${teamPoints[def]}</b>`+
        (bonus?` ＋扣底翻倍 ${bonus}（底分${kittyPts}×${mult}）`:'')+
        (penDef?` －闲家甩牌罚分 ${penDef}`:'')+(penDec?` ＋庄家甩牌罚分 ${penDec}`:'')+
        ((bonus||penDef||penDec)?` = <b>${d}</b>`:'')+`<br>底牌：${kitty.map(rankText).join(' ')||'无'}`;
@@ -1611,10 +1695,10 @@ function endDeal(){
   if(d<80 && dealLevel===14){ gameOver=true; win=true; }
   if(!gameOver){ teamLevels[who]=Math.min(14, teamLevels[who]+gain); }
   declarerTeam=newTeam; declarerSeat=newSeat;
-  const upTxt = who===0?'你方':'对方';
+  const upTxt = who===0?'我方':'对方';
   const playerWin = newTeam === team(0);
   if(win){
-    title=(declarerTeam===0?'🏆 你方守住 A，获胜！':'😵 对方守住 A，你方失败');
+    title=(declarerTeam===0?'🏆 我方守住 A，获胜！':'😵 对方守住 A，我方失败');
     Sound.play(declarerTeam === 0 ? 'victory' : 'defeat');
   }
   else if(d<80) {
@@ -1660,10 +1744,10 @@ function showStatsS(){
   if(overlayOpen()){ toast('请先关闭当前窗口','info',1600); return; }
   const st=GameLog.loadStats(STATS_KEY_S, STATS_DEF_S);
   const body=GameLog.table([
-    ['已打局数', st.deals], ['你方坐庄守住', st.dealerHeld+' / '+st.dealerDeals+'（'+GameLog.pct(st.dealerHeld,st.dealerDeals)+'）'],
-    ['你方当闲家上台', st.defUp+' / '+st.defDeals+'（'+GameLog.pct(st.defUp,st.defDeals)+'）'],
+    ['已打局数', st.deals], ['我方坐庄守住', st.dealerHeld+' / '+st.dealerDeals+'（'+GameLog.pct(st.dealerHeld,st.dealerDeals)+'）'],
+    ['我方当闲家上台', st.defUp+' / '+st.defDeals+'（'+GameLog.pct(st.defUp,st.defDeals)+'）'],
     ['当闲家平均得分', st.defDeals?Math.round(st.defPts/st.defDeals)+' 分':'—'],
-    ['你方共升级', st.levelsUp+' 级'], ['对方共升级', st.oppLevelsUp+' 级'], ['整场胜 / 负', st.matchesWon+' / '+st.matchesLost]])+
+    ['我方共升级', st.levelsUp+' 级'], ['对方共升级', st.oppLevelsUp+' 级'], ['整场胜 / 负', st.matchesWon+' / '+st.matchesLost]])+
     `<div style="opacity:.6;font-size:12px">从 ${st.since||'—'} 开始统计，只保存在这台设备上</div>`+
     '<div class="deal-actions">'+(window.ReplayView?'<button id="statsReplay" type="button">🎞 牌局回看</button>':'')+'<button id="statsReset" type="button" class="ghost">清空战绩</button></div>';
   showOverlay('📊 战绩', body, ()=>{}, '关闭');
@@ -1721,7 +1805,8 @@ function syncThemeIcon(){ const b=document.getElementById('theme-toggle'); b.tex
 document.getElementById('theme-toggle').onclick=()=>{ Theme.toggle(); syncThemeIcon(); };
 syncThemeIcon();
 function syncOrientIcon(){ const b=document.getElementById('orient-toggle'); b.classList.toggle('active', Orient.pref()!=='auto'); b.title='横竖屏：'+(Orient.pref()==='auto'?'自动':Orient.pref()==='landscape'?'横屏':'竖屏'); }
-document.getElementById('orient-toggle').onclick=()=>{ Orient.cycle(); syncOrientIcon(); };
+document.getElementById('orient-toggle').onclick=()=>{ Orient.cycle(); syncOrientIcon(); renderHand(); };
+window.addEventListener('resize', ()=>{ if(players.length) renderHand(); });
 syncOrientIcon();
 baseControls(); newGame();
 </script>
