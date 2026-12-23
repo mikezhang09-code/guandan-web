@@ -30,11 +30,11 @@
 
   function create(host, opt, overlay) {
     var st = {stored: [], opened: [], remote: [], remoteState: opt.remote ? 'loading' : 'none',
-      rec: null, frames: [], at: 0, timer: null, nameOf: null, confirmClear: false};
+      rec: null, frames: [], at: 0, timer: null, nameOf: null, confirmClear: false, confirmDelId: null};
     var wrap = h('div', 'rv-wrap' + (overlay ? ' rv-overlay' : ''));
     var sheet = h('div', 'rv-sheet'); sheet.setAttribute('role', overlay ? 'dialog' : 'region'); sheet.setAttribute('aria-label', '牌局回看');
     wrap.appendChild(sheet); host.appendChild(wrap);
-    var statusTimer = null;
+    var statusTimer = null, noteTimer = null, pendingNote = null;
 
     function status(text, warn) {
       var el = sheet.querySelector('.rv-status'); if (!el) return;
@@ -49,16 +49,21 @@
       st.opened.concat(st.stored, st.remote).forEach(function (d) { if (!seen[d.id]) { seen[d.id] = 1; out.push(d); } });
       return out;
     }
-    function isStored(d) { return st.stored.indexOf(d) >= 0; }
+    function isOpened(d) { return st.opened.indexOf(d) >= 0; }
+    function isStored(d) { return !!d && st.stored.some(function (x) { return x.id === d.id; }); }
     function find(id) { return deals().filter(function (d) { return d.id === id; })[0] || null; }
+    function delLabel(d, inDeal) {
+      if (st.confirmDelId === d.id) return '确定删除？再点一次';
+      return inDeal ? '删除本局' : '删除';
+    }
 
     /* ---------------- 列表 ---------------- */
     function showList() {
-      stop(); st.rec = null;
+      stop(); flushNote(); st.rec = null;
       var list = deals(), scope = opt.game ? (opt.game === 'guandan' ? '掼蛋' : '升级') : '全部游戏';
       var rows = list.map(function (d) {
         var sum = R.summary(d), tags = [sum.when, sum.source];
-        if (st.opened.indexOf(d) >= 0) tags.push('打开的文件');
+        if (isOpened(d)) tags.push('打开的文件');
         else if (!isStored(d)) tags.push('本房间');
         if (d.notes && Object.keys(d.notes).length) tags.push('有备注');
         if (d.reportNote) tags.push('反馈');
@@ -66,7 +71,7 @@
           '<div class="rv-li-actions"><button type="button" data-act="open" data-id="' + esc(d.id) + '">回看</button>' +
           '<button type="button" class="ghost" data-act="json" data-id="' + esc(d.id) + '">JSON</button>' +
           '<button type="button" class="ghost" data-act="md" data-id="' + esc(d.id) + '">文字版</button>' +
-          (isStored(d) || st.opened.indexOf(d) >= 0 ? '<button type="button" class="ghost" data-act="del" data-id="' + esc(d.id) + '">删除</button>' : '') + '</div></li>';
+          (isStored(d) || isOpened(d) ? '<button type="button" class="ghost" data-act="del" data-id="' + esc(d.id) + '">' + delLabel(d, false) + '</button>' : '') + '</div></li>';
       }).join('');
       var empty = '<p class="rv-empty">' + (st.remoteState === 'loading' ? '正在取本房间的牌局…<br>' : '') +
         '这台设备上还没有打完的' + (opt.game ? scope : '') + '牌局。<br>打完一局会自动存在这里，也可以打开之前下载的文件。</p>';
@@ -85,11 +90,11 @@
 
     /* ---------------- 一局 ---------------- */
     function openDeal(d, at) {
-      stop();
+      stop(); flushNote();
       st.nameOf = R.nameFor(d);
       try { st.frames = R.build(d, st.nameOf); }
       catch (e) { showList(); status('这局记录打不开：' + e.message, true); return; }
-      st.rec = d; st.confirmClear = false;
+      st.rec = d; st.confirmClear = false; st.confirmDelId = null;
       var sum = R.summary(d), meta = '打 ' + R.rankText(d.level);
       if (d.game === 'shengji') meta += ' · 主 ' + R.trumpText(d.trump) + (d.declarerSeat >= 0 ? ' · ' + st.nameOf(d.declarerSeat) + ' 坐庄' : '');
       if (d.reportNote) meta += ' · 反馈：' + d.reportNote;
@@ -118,7 +123,7 @@
         '<div class="rv-actions">' +
           '<button type="button" class="ghost" data-act="json" data-id="' + esc(d.id) + '">⬇ JSON</button>' +
           '<button type="button" class="ghost" data-act="md" data-id="' + esc(d.id) + '">⬇ 文字版</button>' +
-          (isStored(d) || st.opened.indexOf(d) >= 0 ? '<button type="button" class="ghost" data-act="del" data-id="' + esc(d.id) + '">删除本局</button>' : '') +
+          (isStored(d) || isOpened(d) ? '<button type="button" class="ghost" data-act="del" data-id="' + esc(d.id) + '">' + delLabel(d, true) + '</button>' : '') +
           '<button type="button" class="ghost" data-act="list">‹ 全部牌局</button>' +
           (overlay ? '<button type="button" data-act="close">返回牌桌</button>' : '') +
         '</div><p class="rv-status" aria-live="polite"></p>';
@@ -186,24 +191,57 @@
       for (var n = 0; n < lines.length; n++) lines[n].classList.toggle('on', +lines[n].getAttribute('data-frame') === st.at);
     }
     function stop() { clearInterval(st.timer); st.timer = null; var b = sheet.querySelector('[data-act="play"]'); if (b) b.textContent = '▶ 自动播放'; }
-    function go(i) { stop(); show(i); }
-    function saveNote(v) {
-      var rec = st.rec; if (!rec) return;
-      v = v.trim();
+    function go(i) { stop(); flushNote(); resetDelConfirm(); show(i); }
+    function resetDelConfirm() {
+      if (!st.confirmDelId) return;
+      var id = st.confirmDelId; st.confirmDelId = null;
+      var btns = sheet.querySelectorAll('button[data-act="del"]');
+      for (var i = 0; i < btns.length; i++) {
+        if (btns[i].getAttribute('data-id') === id) btns[i].textContent = st.rec ? '删除本局' : '删除';
+      }
+    }
+    function syncDealDelBtn() {
+      if (!st.rec || (!isStored(st.rec) && !isOpened(st.rec))) return;
+      var actions = sheet.querySelector('.rv-actions');
+      if (!actions || actions.querySelector('button[data-act="del"]')) return;
+      var listBtn = actions.querySelector('button[data-act="list"]');
+      var btn = h('button', 'ghost', delLabel(st.rec, true));
+      btn.type = 'button'; btn.setAttribute('data-act', 'del'); btn.setAttribute('data-id', st.rec.id);
+      actions.insertBefore(btn, listBtn || null);
+    }
+    function flushNote() {
+      if (noteTimer) { clearTimeout(noteTimer); noteTimer = null; }
+      if (!pendingNote) return;
+      var p = pendingNote; pendingNote = null;
+      var rec = p.rec, v = p.value;
       var notes = Object.assign({}, rec.notes);
-      if ((notes[st.at] || '') === v) return;
-      if (v) notes[st.at] = v; else delete notes[st.at];
+      if ((notes[p.at] || '') === v) return;
+      if (v) notes[p.at] = v; else delete notes[p.at];
       rec.notes = notes;
-      if (st.opened.indexOf(rec) >= 0) return;                // 打开的文件: 只在下载时带上
+      if (isOpened(rec)) return;                              // 打开的文件: 只在下载时带上
       if (!G.saveDeal(rec)) { status('备注没能存到本机，请直接下载本局', true); return; }
-      if (!isStored(rec)) loadStored();                       // 房间的牌局加了备注 → 存进本机
+      if (!isStored(rec)) { loadStored(); syncDealDelBtn(); } // 房间的牌局加了备注 → 存进本机并显示删除按钮
+    }
+    function saveNote(v, immediate) {
+      var rec = st.rec; if (!rec) return;
+      pendingNote = {rec: rec, at: st.at, value: v.trim()};
+      if (noteTimer) { clearTimeout(noteTimer); noteTimer = null; }
+      if (immediate) flushNote();
+      else noteTimer = setTimeout(flushNote, 300);
     }
     function download(d, md) {
+      flushNote();
       try { status('已下载 ' + (md ? G.downloadText(d, R.markdown(d, R.nameFor(d))) : G.downloadDeal(d))); }
       catch (e) { status('下载失败：' + e.message, true); }
     }
-    function remove(d) {
-      if (!confirm('删除这一局的记录？')) return;
+    function remove(d, btn) {
+      if (st.confirmDelId !== d.id) {
+        st.confirmDelId = d.id;
+        btn.textContent = '确定删除？再点一次';
+        return;
+      }
+      st.confirmDelId = null;
+      if (pendingNote && pendingNote.rec === d) { clearTimeout(noteTimer); noteTimer = null; pendingNote = null; }
       var i = st.opened.indexOf(d);
       if (i >= 0) st.opened.splice(i, 1); else G.removeDeal(d.id);
       loadStored(); showList();
@@ -215,14 +253,15 @@
       var act = b.getAttribute('data-act'), d = b.getAttribute('data-id') ? find(b.getAttribute('data-id')) : null;
       if (b.hasAttribute('data-frame')) { go(+b.getAttribute('data-frame')); return; }
       if (act !== 'clear') st.confirmClear = false;
+      if (act !== 'del' || (d && st.confirmDelId && st.confirmDelId !== d.id)) resetDelConfirm();
       switch (act) {
         case 'close': close(); break;
         case 'open': if (d) openDeal(d); break;
         case 'list': showList(); break;
         case 'json': if (d) download(d, false); break;
         case 'md': if (d) download(d, true); break;
-        case 'del': if (d) remove(d); break;
-        case 'all': status('已下载 ' + st.stored.length + ' 局：' + G.downloadDeals(st.stored)); break;
+        case 'del': if (d) remove(d, b); break;
+        case 'all': flushNote(); status('已下载 ' + st.stored.length + ' 局：' + G.downloadDeals(st.stored)); break;
         case 'clear':
           if (!st.confirmClear) { st.confirmClear = true; showList(); break; }
           st.confirmClear = false; G.clearDeals(); st.opened = []; loadStored(); showList(); break;
@@ -247,9 +286,10 @@
     });
     sheet.addEventListener('input', function (e) {
       if (e.target.classList.contains('rv-slider')) go(+e.target.value);
-      else if (e.target.classList.contains('rv-note')) saveNote(e.target.value);
+      else if (e.target.classList.contains('rv-note')) saveNote(e.target.value, false);
     });
     sheet.addEventListener('change', function (e) {
+      if (e.target.classList.contains('rv-note')) { saveNote(e.target.value, true); return; }
       if (e.target.type !== 'file') return;
       var file = e.target.files[0]; e.target.value = '';
       if (!file) return;
@@ -270,7 +310,7 @@
     }
     document.addEventListener('keydown', onKey);
     function close() {
-      stop(); document.removeEventListener('keydown', onKey);
+      stop(); flushNote(); document.removeEventListener('keydown', onKey);
       if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
       if (view === api) view = null;
       if (opt.onClose) opt.onClose();
