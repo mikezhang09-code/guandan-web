@@ -139,6 +139,29 @@ class Room {
     }
 
     /* ---------- 准备与开局 ---------- */
+    /* 开局前允许玩家自由换座(0=东, 1=南, 2=西, 3=北; 0/2 一队, 1/3 一队) */
+    sit(token, targetSeat) {
+        const from = this.seatOf(token);
+        if (from < 0) return { ok: false, error: '不在房间中' };
+        if (this.started) return { ok: false, error: '牌局已开始，不能换座' };
+        if (!Number.isInteger(targetSeat) || targetSeat < 0 || targetSeat > 3) {
+            return { ok: false, error: '无效的座位号' };
+        }
+        if (targetSeat === from) return { ok: true, seat: from };
+        const occupant = this.seats[targetSeat];
+        if (occupant && !this._stale(occupant)) {
+            return { ok: false, error: '这个座位已经有人了' };
+        }
+        if (occupant) this.tokens.delete(occupant.token);
+        const me = this.seats[from];
+        this.seats[targetSeat] = me;
+        this.seats[from] = null;
+        this.tokens.set(token, targetSeat);
+        this.onEvent({ type: 'sit', room: this.code, from, seat: targetSeat, name: me.name });
+        this.pushAll();
+        return { ok: true, seat: targetSeat };
+    }
+
     ready(token, val = true) {
         const seat = this.seatOf(token);
         if (seat < 0) return { ok: false, error: '不在房间中' };
@@ -401,7 +424,7 @@ class Room {
     /* ---------- 脱敏推送: 每个座位只拿自己的视图 ---------- */
     pushSeat(seat) {
         if (!this.seats[seat] || !this.seats[seat].connected) return;
-        this.send(seat, { type: 'state', view: this.engine.viewFor(seat), seats: this.occupancy(), confirmed: [...this.confirmed] });
+        this.send(seat, { type: 'state', seat, view: this.engine.viewFor(seat), seats: this.occupancy(), confirmed: [...this.confirmed] });
     }
 
     pushAll() {

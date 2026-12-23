@@ -392,6 +392,18 @@ function paced(game, seed) {
         S.engine.matchOver = true; check(' 列表: 打完的房间不列', codes('shengji') === '');
         for (const c of [...mgr.rooms.keys()]) mgr.destroy(c);
     }
+    {
+        // 开局前自由选座: 搭档可以选择南(1)和北(3)成为队友
+        const room = new Room('SEAT', { ai, game: 'shengji' });
+        const a = room.join('我'), b = room.join('搭档');
+        check(' 选座: 默认分别坐在东(0)和南(1)', a.seat === 0 && b.seat === 1);
+        check(' 选座: 我换到北(3)成功', room.sit(a.token, 3).ok && room.seatOf(a.token) === 3 && room.seats[0] === null);
+        check(' 选座: 搭档与我同队(南1+北3)', room.seatOf(a.token) % 2 === room.seatOf(b.token) % 2);
+        check(' 选座: 不能坐到已有人占用的座位', !room.sit(b.token, 3).ok && room.seatOf(b.token) === 1);
+        check(' 选座: 无效座位号被拒绝', !room.sit(a.token, 9).ok);
+        room.ready(b.token); room.start(a.token);
+        check(' 选座: 开局后不能换座', !room.sit(a.token, 0).ok && room.seatOf(a.token) === 3);
+    }
     console.log(`\n房间层测试: ${pass} 通过 / ${fail} 失败`);
     process.exit(fail ? 1 : 0);
 })().catch(e => { console.error('测试异常:', e); process.exit(1); });

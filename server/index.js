@@ -181,6 +181,10 @@ function createServer(opt = {}) {
         try {
             switch (type) {
                 case 'ready': r = room.ready(info.token, msg.value !== false); break;
+                case 'sit':
+                    r = room.sit(info.token, Number(msg.seat));
+                    if (r.ok) bind(conn, room, r.seat, info.token);
+                    break;
                 case 'start': r = room.start(info.token); break;
                 case 'play': r = room.play(info.token, msg.cards); break;
                 case 'pass': r = room.pass(info.token); break;
