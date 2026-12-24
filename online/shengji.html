@@ -25,11 +25,13 @@
   #seat3 .seat-badges { justify-content: flex-start; }
   #seat1 .seat-badges { justify-content: flex-end; }
   .seat .count { margin-top: 0; white-space: nowrap; }
+  .seat .count:empty { display: none; }
   .seat .decl-badge, .seat .void-badge { margin-top: 0; white-space: nowrap; }
-  #seat1 .played { justify-content: flex-end; max-width: min(240px, 42vw); }
-  #seat3 .played { justify-content: flex-start; max-width: min(240px, 42vw); }
-  #seat2 .played { max-width: min(360px, 86vw); }
-  #seat0 .played { max-width: min(360px, 86vw); }
+  #seat1 .played { align-items: flex-end; max-width: min(240px, 42vw); }
+  #seat3 .played { align-items: flex-start; max-width: min(240px, 42vw); }
+  #seat2 .played { align-items: center; max-width: min(360px, 86vw); }
+  #seat0 .played { align-items: center; max-width: min(360px, 86vw); }
+  .seat .played { flex-direction: column; }
   @media (min-width: 700px) {
     #seat1 .played, #seat3 .played { max-width: min(360px, 38vw); }
   }
@@ -599,12 +601,27 @@
     seatEl.classList.toggle('turn', view.currentPlayer === logical
       && (view.phase === 'play' || view.phase === 'bury'));
     if (rel !== 0) {
-      var p = view.players[logical], occ = seats[logical];
-      seatEl.querySelector('.count').textContent = '剩 ' + p.count + ' 张' + (occ && !occ.connected ? '（离线）' : '');
+      var occ = seats[logical];
+      seatEl.querySelector('.count').textContent = (occ && !occ.connected) ? '离线' : '';
     }
-    var pl = seatEl.querySelector('.played'); pl.innerHTML = '';
-    var cards = shownOf(logical);
-    if (Array.isArray(cards)) cards.forEach(function (c) { pl.appendChild(cardEl(c, 'mini')); });
+    var pl = seatEl.querySelector('.played');
+    renderPlayedArea(pl, shownOf(logical), logical);
+  }
+  function renderPlayedArea(pl, cards, logical) {
+    pl.innerHTML = ''; pl.classList.remove('win', 'leading');
+    if (!Array.isArray(cards) || !cards.length) return;
+    var row = document.createElement('div'); row.className = 'played-row';
+    cards.forEach(function (c) { row.appendChild(cardEl(c, 'mini')); });
+    pl.appendChild(row);
+    if (view.phase === 'play' && view.trick && view.trick.length && view.trickLeader === logical) {
+      var full = view.trick.length === 4;
+      pl.classList.add(full ? 'win' : 'leading');
+      var b = document.createElement('div');
+      b.className = 'cg-badge ' + (full ? 'win' : 'leading');
+      var pts = view.trickPoints || 0;
+      b.textContent = full ? ('赢墩' + (pts ? (' +' + pts + '分') : '')) : '当前最大';
+      pl.appendChild(b);
+    }
   }
 
   function applyHandMetrics(h, rowCounts) {
@@ -721,8 +738,8 @@
     syncSeatBadges(seat0, mySeat, 0);
     seat0.classList.toggle('winner', !!view.trickDone && view.trickDone.winner === mySeat);
     seat0.style.display = (myDealer || myDeclared || (Array.isArray(mine) && mine.length)) ? 'flex' : 'none';
-    var pl = seat0.querySelector('.played'); pl.innerHTML = '';
-    if (Array.isArray(mine)) mine.forEach(function (c) { pl.appendChild(cardEl(c, 'mini')); });
+    var pl = seat0.querySelector('.played');
+    renderPlayedArea(pl, mine, mySeat);
 
     $('lvlYou').textContent = levelText(view.teamLevels[mySeat % 2]);
     $('lvlOpp').textContent = levelText(view.teamLevels[(mySeat + 1) % 2]);

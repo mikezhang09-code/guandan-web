@@ -58,37 +58,65 @@
       if (this.muted || !this.ctx || !root.SFX) return;
       try { root.SFX.play(type, seat || 0, info || {}); } catch (e) { /* 音频不可用时静默降级 */ }
     },
-    /* 人声: 只播预生成的真人语音; text 可为字符串或按顺序播放的短语数组 */
+    /* 人声: 优先播预生成的真人语音; 若个别新词(如"掉主")尚未录 mp3, 仅对该词用浏览器语音补播 */
     speak: function (text, seat) {
       this.init();
       if (this.muted || !root.VOICE_PHRASES) return;
       var parts = (Array.isArray(text) ? text : [text]).filter(Boolean);
-      var clips = parts.map(function (t) { return S._voiceFile(t, seat || 0); }).filter(Boolean);
+      var clips = parts.map(function (t) {
+        var url = S._voiceFile(t, seat || 0);
+        if (url) return { type: 'mp3', url: url };
+        if (t === '掉主' && root.speechSynthesis && root.SpeechSynthesisUtterance) return { type: 'tts', text: t };
+        return null;
+      }).filter(Boolean);
       if (!clips.length) return;
       /* 正在播报时不打断, 只保留最近一条待播, 免得语音越积越落后于牌面 */
       if (this._curVoice && !this._curVoice.ended) { this._pending = clips; return; }
       this._voiceQueue = clips;
-      this._playNextVoice();
+      this._playNextVoice(seat || 0);
     },
     _voiceFile: function (text, seat) {
       var i = root.VOICE_PHRASES.indexOf(text);
       if (i < 0) return null;
       return (root.VOICE_BASE || 'voices/') + (seat % 4) + '/' + i + '.mp3';
     },
-    _playNextVoice: function () {
+    _playNextVoice: function (seat) {
       if (this._voiceQueue && this._voiceQueue.length) {
-        var url = this._voiceQueue.shift();
+        var item = this._voiceQueue.shift();
+        if (item.type === 'tts') {
+          var token = { ended: false, pause: function () { try { if (root.speechSynthesis) root.speechSynthesis.cancel(); } catch (e) {} } };
+          this._curVoice = token;
+          var done = false;
+          var finish = function () {
+            if (done) return;
+            done = true;
+            token.ended = true;
+            if (S._curVoice === token) S._playNextVoice(seat || 0);
+          };
+          try {
+            if (!root.speechSynthesis || !root.SpeechSynthesisUtterance) { finish(); return; }
+            var u = new root.SpeechSynthesisUtterance(item.text);
+            u.lang = 'zh-CN';
+            u.rate = 1.15;
+            u.onend = finish;
+            u.onerror = finish;
+            root.speechSynthesis.speak(u);
+            setTimeout(finish, 900);
+          } catch (e) { finish(); }
+          return;
+        }
+        var url = typeof item === 'string' ? item : item.url;
         var a = new Audio(url);
         a.playbackRate = 1.35;   // 与单机版一致: 预录语音念得慢, 提速跟上牌局
         this._curVoice = a;
-        var next = function () { if (S._curVoice === a) S._playNextVoice(); };
+        var next = function () { if (S._curVoice === a) S._playNextVoice(seat || 0); };
         a.onended = next;
         a.onerror = next;
         if (a.play) { var p = a.play(); if (p && p.catch) p.catch(function () {}); }
         return;
       }
       this._curVoice = null;
-      if (this._pending) { this._voiceQueue = this._pending; this._pending = null; this._playNextVoice(); }
+      if (this._pending) { this._voiceQueue = this._pending; this._pending = null; this._playNextVoice(seat || 0); }
     },
     stop: function () {
       if (this._curVoice) { try { this._curVoice.pause(); } catch (e) {} }
@@ -114,12 +142,19 @@
     if (!combo) return null;
     /* 只报领出的那一手, 跟牌不报(单机版同规则: 每墩四家都报太吵) */
     if (trick && trick[0] === t) {
-      if (combo.type === 'single') return voiceCard(t.cards[0]);
-      if (combo.type === 'pair') return t.cards[0].joker
-        ? ['对' + (t.cards[0].joker === 'B' ? '大王' : '小王')]
-        : ['对'].concat(voiceCard(t.cards[0]));
-      if (combo.type === 'tractor') return ['拖拉机'];
-      if (combo.type === 'throw') return ['甩牌'];
+      var trumpLead = combo.group === 'T';
+      if (combo.type === 'single') {
+        var sc = voiceCard(t.cards[0]);
+        return trumpLead ? ['掉主'].concat(sc) : sc;
+      }
+      if (combo.type === 'pair') {
+        var base = t.cards[0].joker
+          ? ['对' + (t.cards[0].joker === 'B' ? '大王' : '小王')]
+          : ['对'].concat(voiceCard(t.cards[0]));
+        return trumpLead ? ['掉主'].concat(base) : base;
+      }
+      if (combo.type === 'tractor') return trumpLead ? ['掉主', '拖拉机'] : ['拖拉机'];
+      if (combo.type === 'throw') return trumpLead ? ['掉主', '甩牌'] : ['甩牌'];
     }
     return null;
   }

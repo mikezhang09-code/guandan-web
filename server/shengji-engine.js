@@ -382,7 +382,7 @@ class ShengjiEngine {
         this.declareDeadline = 0;
         this._run('finishDeclare();');   // 内部会 beginBury -> AI 座位自动 aiBury -> startPlay
         this._syncDeal();
-        // 首局无人亮主 → 内核按竞赛规则重洗重抓, 回到发牌阶段: 重新起发牌节奏并推全桌
+        // 无人亮主 → 内核直接打无主并进入埋底; 若仍处于发牌阶段则重起发牌节奏
         if (this.deal.phase === 'dealing') {
             this._aiDeclarePass();
             this._syncDeal();
@@ -660,6 +660,8 @@ class ShengjiEngine {
             shown: players.map(p=>p.lastShown && Array.isArray(p.lastShown) ? p.lastShown.map(c=>({...c})) : null),
             trick: trick.map(t=>({seat:t.seat, cards:t.cards.map(c=>({...c})),
                                   combo:t.combo?{type:t.combo.type,size:t.combo.size,group:t.combo.group}:null})),
+            trickLeader: (phase==='play' && trick.length) ? trickWinner() : -1,
+            trickPoints: trick.reduce((s,t)=>s+t.cards.reduce((a,c)=>a+pts(c),0), 0),
             trickOrder:trickOrder.slice(), turnPos, leadSeat,
             kitty:kitty.map(c=>({...c})), kittyCount:kitty.length,
             teamPoints:teamPoints.slice(), voidGroups:voidGroups.map(g=>[...g]),
@@ -681,7 +683,7 @@ class ShengjiEngine {
             currentPlayer: this.deal.currentPlayer,
             hand: st.hand, handCount: st.hand.length,
             players: st.counts.map((n, i) => ({idx: i, count: n, lastShown: st.shown[i]})),
-            trick: st.trick, trickOrder: st.trickOrder, turnPos: st.turnPos, leadSeat: st.leadSeat,
+            trick: st.trick, trickLeader: st.trickLeader, trickPoints: st.trickPoints, trickOrder: st.trickOrder, turnPos: st.turnPos, leadSeat: st.leadSeat,
             kitty: phase === 'over' ? st.kitty : null, kittyCount: st.kittyCount,
             teamPoints: st.teamPoints, voidGroups: st.voidGroups,
             recentTricks: st.recent, firstDeal: st.firstDeal, redeal: st.redeal,

@@ -142,39 +142,36 @@ function testDealingPhase() {
     g.dispose();
 }
 
-/* ---------- 4. 首局无人亮主: 重洗重抓 ---------- */
+/* ---------- 4. 无人亮主: 直接打无主牌 ---------- */
 function testFirstDealRedeal() {
-    section('首局无人亮主重洗重抓');
+    section('无人亮主打无主');
     const e = mk(21);
     e.isHuman = () => true;                 // 四席真人 -> AI 不替亮主
     e.startDeal();
     check('开局仍是首局', e.snapshot().redeal === 0 && e._run('firstDeal') === true);
-    const before = e.snapshot().hands[0].map(c => c.id).join(',');
     e._run('declaration=null; trumpSuit=null;'); e._syncDeal();
     const r = e.confirmDeclare();
-    check('无人亮主时收官成功', r.ok === true, JSON.stringify(r));
-    check('回到发牌/抢主阶段而非直接定无主', e.deal.phase === 'declare' || e.deal.phase === 'dealing', e.deal.phase);
-    check('仍是首局', e._run('firstDeal') === true);
-    check('重洗计数 +1', e.snapshot().redeal === 1, e.snapshot().redeal);
-    check('牌序已重洗', before !== e.snapshot().hands[0].map(c => c.id).join(','));
-    check('重洗后仍 108 张', totalCards(e) === 108, totalCards(e));
-    check('重洗后每人 25 张 + 底 8', e.snapshot().hands.every(h => h.length === 25) && e.snapshot().kitty.length === 8);
-    check('重洗后未定主', e.deal.trumpSuit === null, e.deal.trumpSuit);
-    check('视图下发 redeal 计数', e.viewFor(0).redeal === 1, e.viewFor(0).redeal);
-
-    // 连续多次仍无人亮主 -> 兜底翻底定主(避免无限重发)
-    let guard = 0;
-    while ((e.deal.phase === 'declare' || e.deal.phase === 'dealing') && guard++ < 6) {
-        e._run('declaration=null; trumpSuit=null;'); e._syncDeal();
-        e.confirmDeclare();
-    }
-    check('重洗有上限, 最终定主进入埋底', e.deal.phase === 'bury', e.deal.phase);
-    check('上限后不再重洗', e.snapshot().redeal === 3, e.snapshot().redeal);
-    check('兜底走翻底定主', !!e.deal.trumpSuit, e.deal.trumpSuit);
-    check('兜底后不再是首局', e._run('firstDeal') === false);
+    check('首局无人亮主时收官成功', r.ok === true, JSON.stringify(r));
+    check('首局无人亮主直接进入埋底', e.deal.phase === 'bury', e.deal.phase);
+    check('首局无人亮主直接打无主', e.deal.trumpSuit === 'NT', e.deal.trumpSuit);
+    check('不触发重洗(redeal=0)', e.snapshot().redeal === 0, e.snapshot().redeal);
+    check('视图下发无主 trumpSuit=NT', e.viewFor(0).trumpSuit === 'NT', e.viewFor(0).trumpSuit);
+    check('首局无人亮主收官后不再是首局', e._run('firstDeal') === false);
     e.dispose();
 
-    // 有人亮主时不应重洗
+    // 后续局无人亮主同样直接打无主
+    const h = mk(24);
+    h.isHuman = () => true;
+    h.startDeal();
+    h._run('firstDeal=false; declaration=null; trumpSuit=null;'); h._syncDeal();
+    const r2 = h.confirmDeclare();
+    check('后续局无人亮主时收官成功', r2.ok === true, JSON.stringify(r2));
+    check('后续局无人亮主直接打无主并进入埋底', h.deal.trumpSuit === 'NT' && h.deal.phase === 'bury',
+        h.deal.trumpSuit + '/' + h.deal.phase);
+    check('后续局不触发重洗(redeal=0)', h.snapshot().redeal === 0, h.snapshot().redeal);
+    h.dispose();
+
+    // 有人亮主时仍按亮主定主
     const g = mk(22);
     g.isHuman = () => true;
     g.startDeal();
@@ -234,6 +231,9 @@ function testPlayValidation() {
     check('合法领出单张成功', r.ok === true, JSON.stringify(r));
     check('出牌后手牌 -1', e.snapshot().hands[seat].length === s.hands[seat].length - 1);
     check('出牌后 currentPlayer 推进', e.deal.currentPlayer !== seat || e.deal.phase === 'over');
+    const vAfter = e.viewFor(seat);
+    check('视图下发当前最大座位 trickLeader', vAfter.trickLeader === seat, 'trickLeader=' + vAfter.trickLeader);
+    check('视图下发当前墩分值 trickPoints', typeof vAfter.trickPoints === 'number', String(vAfter.trickPoints));
     e._clearTimer();
 }
 

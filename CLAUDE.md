@@ -125,8 +125,7 @@ Game-specific mechanics worth knowing before touching logic:
   `voidGroups` inferred from the table — never other players' hands.
 
 Deliberate simplifications (documented in the README): following a longer tractor doesn't require a
-"shorter tractor + pairs" combination; first deal with no declaration makes the human dealer at NT (real rules
-redeal). A failed throw applies no point penalty and forces the beaten component (e.g. pair `44` if throwing `A44` and `44` is beaten) (`throwBeatable` → `throwFailed`); later deals with no declaration pick trump by flipping the kitty (`kittyTrumpSj`). Don't "fix" those without checking they're not deliberate scope decisions.
+"shorter tractor + pairs" combination; when no one declares, the deal plays no-trump (`NT`) directly. A failed throw applies no point penalty and forces the beaten component (e.g. pair `44` if throwing `A44` and `44` is beaten) (`throwBeatable` → `throwFailed`). Don't "fix" those without checking they're not deliberate scope decisions.
 
 ## Online multiplayer (`server/`, `online/`)
 

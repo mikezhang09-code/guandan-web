@@ -24,7 +24,6 @@
   .seat .seat-badges:empty { display: none; }
   #seat3 .seat-badges { justify-content: flex-start; }
   #seat1 .seat-badges { justify-content: flex-end; }
-  .seat .count { margin-top: 0; white-space: nowrap; }
   .seat .decl-badge, .seat .void-badge { margin-top: 0; white-space: nowrap; }
   /* 出牌区集中到牌桌中央(各家朝中间打), 独立于座位定位; 按列堆叠: 牌行在上, 徽标(当前最大/赢墩)在下 */
   .played { position: absolute; flex-direction: column; align-items: center; max-width: min(240px, 44vw); }
@@ -92,9 +91,9 @@
 
   <div class="cg-table">
     <div class="cg-center" id="center-hint"></div>
-    <div class="seat" id="seat2"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">对家</span></div><div class="count"></div></div></div>
-    <div class="seat" id="seat1"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">右家</span></div><div class="count"></div></div></div>
-    <div class="seat" id="seat3"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">左家</span></div><div class="count"></div></div></div>
+    <div class="seat" id="seat2"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">对家</span></div></div></div>
+    <div class="seat" id="seat1"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">右家</span></div></div></div>
+    <div class="seat" id="seat3"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">左家</span></div></div></div>
     <div class="seat" id="seat0"><div class="seat-badges"></div><div class="name-row"><span class="name">你</span></div></div>
     <!-- 出牌区: 集中在牌桌中央 -->
     <div class="played" id="play2"></div>
@@ -172,9 +171,15 @@ const Sound = {
     this.init();
     if (this.muted) return;
     const parts = (Array.isArray(text) ? text : [text]).filter(Boolean);
-    // 优先使用百度 TTS 预生成的真人语音(voices.js + voices/ 目录)
+    // 优先使用百度 TTS 预生成的真人语音(voices.js + voices/ 目录);
+    // 若个别新词(如"掉主")尚未重新录制 mp3, 仅对该词用浏览器语音补播, 其余仍走真人录音。
     if (window.VOICE_PHRASES) {
-      const clips = parts.map(t => this._voiceFile(t, seatIndex)).filter(Boolean);
+      const clips = parts.map(t => {
+        const url = this._voiceFile(t, seatIndex);
+        if (url) return { type: 'mp3', url };
+        if (t === '掉主' && window.speechSynthesis) return { type: 'tts', text: t };
+        return null;
+      }).filter(Boolean);
       if (!clips.length) return;
       // 当前还在播报时不打断(否则会"说了一半就没了")，把新的一条排在其后；
       // 只保留最近一条待播，避免语音越积越落后于牌面
@@ -183,7 +188,7 @@ const Sound = {
         return;
       }
       this._voiceQueue = clips;
-      this._playNextVoice();
+      this._playNextVoice(seatIndex);
       return;
     }
     // 回退: 浏览器合成语音(尚未生成 voices 时)
@@ -194,13 +199,39 @@ const Sound = {
     if (i < 0) return null;
     return `${window.VOICE_BASE || 'voices/'}${seat % 4}/${i}.mp3`;
   },
-  _playNextVoice() {
+  _playNextVoice(seatIndex = 0) {
     if (this._voiceQueue && this._voiceQueue.length) {
-      const url = this._voiceQueue.shift();
+      const item = this._voiceQueue.shift();
+      if (item.type === 'tts') {
+        const token = { ended: false, pause() { try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {} } };
+        this._curVoice = token;
+        let done = false;
+        const next = () => {
+          if (done) return;
+          done = true;
+          token.ended = true;
+          if (this._curVoice === token) this._playNextVoice(seatIndex);
+        };
+        try {
+          if (!window.speechSynthesis) { next(); return; }
+          const u = new SpeechSynthesisUtterance(item.text);
+          u.lang = 'zh-CN';
+          const rates = [1.15, 1.25, 1.1, 1.2];
+          const pitches = [1.05, 0.95, 1.15, 0.9];
+          u.rate = rates[seatIndex % 4];
+          u.pitch = pitches[seatIndex % 4];
+          u.onend = next;
+          u.onerror = next;
+          window.speechSynthesis.speak(u);
+          setTimeout(next, 900);   // 兜底: 防止个别浏览器不触发 onend 卡住队列
+        } catch (e) { next(); }
+        return;
+      }
+      const url = typeof item === 'string' ? item : item.url;
       const a = new Audio(url);
       a.playbackRate = 1.35;   // 预录制的语音念得比较慢, 提速播放更跟得上牌局节奏
       this._curVoice = a;
-      const next = () => { if (this._curVoice === a) this._playNextVoice(); };
+      const next = () => { if (this._curVoice === a) this._playNextVoice(seatIndex); };
       a.onended = next;
       a.onerror = next;
       a.play().catch(() => {});
@@ -208,7 +239,7 @@ const Sound = {
     }
     // 当前序列播完，若有待播的最新一条则接着播
     this._curVoice = null;
-    if (this._pending) { this._voiceQueue = this._pending; this._pending = null; this._playNextVoice(); }
+    if (this._pending) { this._voiceQueue = this._pending; this._pending = null; this._playNextVoice(seatIndex); }
   },
   _stopVoice() {
     if (this._curVoice) { try { this._curVoice.pause(); } catch (e) {} }
@@ -533,7 +564,6 @@ function renderSeat(i, leader){ const seat=document.getElementById('seat'+i), p=
       vb.textContent='缺'+voids.map(g=>g==='T'?'主牌':SUIT_NAME[g]).join('、');
     } else if(vb) vb.remove();
   }
-  if(i!==0) seat.querySelector('.count').textContent='剩 '+p.hand.length+' 张';
   const pl=document.getElementById('play'+i); pl.innerHTML=''; pl.classList.remove('win','leading');
   if(Array.isArray(p.lastShown)){
     const row=document.createElement('div'); row.className='played-row';
@@ -993,21 +1023,12 @@ function finishDeclare(){
     redealCount=0;
     trumpSuit=declaration.suit;
     if(firstDeal){ declarerSeat=declaration.seat; declarerTeam=team(declarerSeat); }
-  } else if(firstDeal && redealCount<MAX_REDEAL){
-    // 首局无人亮主: 按竞赛规则重洗重抓(庄家、级别都不变, 重新发牌再抢主)。
-    // 兜底: 连续 MAX_REDEAL 次仍无人亮主才翻底定主, 避免极端情况下无限重发。
-    redealCount++;
-    log(`首局无人亮主，重洗重抓（第 ${redealCount} 次）`);
-    toast(`首局无人亮主，重洗重抓（第 ${redealCount} 次）`,'info',3200);
-    startDeal(true);
-    return;
   } else {
-    // 以后各局(或首局连续多次仍无人亮主): 底牌逐张翻开, 翻到级牌就定那门为主; 都不是级牌则按最大的一张(不算王)定主
-    const k=kittyTrumpSj(kitty);
-    trumpSuit=k.suit;
-    const shown=kitty.slice(0,k.idx+1);
-    log(`无人亮主，翻底定主：${cardsTextSj(shown)} → 主 ${SUIT_NAME[trumpSuit]}`);
-    toast(`无人亮主，翻底定主：主 ${SUIT_NAME[trumpSuit]}（${k.how==='level'?'翻到级牌 '+cardsTextSj([kitty[k.idx]]):'底牌最大 '+cardsTextSj([kitty[k.idx]])}）`,'info',3600);
+    // 无人亮主: 直接打无主牌
+    redealCount=0;
+    trumpSuit='NT';
+    log('无人亮主，本局打无主');
+    toast('无人亮主，本局打无主','info',3200);
   }
   firstDeal=false;
   level=teamLevels[declarerTeam]; buildSeq();
@@ -1151,7 +1172,8 @@ function commit(seat,cards){
 
   trick.push({seat,cards:cards.slice(),combo});
   playedCards.push(...cards);
-  log(`${NAMES[seat]} 出 ${cards.map(rankText).join('')}`);
+  const trumpLead = turnPos===0 && cards.length && isTrump(cards[0]);
+  log(`${NAMES[seat]} 出${trumpLead?'（掉主）':''} ${cards.map(rankText).join('')}`);
   Sound.play('play', seat, {n:cards.length});
   const call=callOutSj(seat,cards,combo);
   if(call) Sound.speak(call, seat);
@@ -1167,10 +1189,14 @@ function voiceCardSj(c){
 function callOutSj(seat,cards,combo){
   if(turnPos===0){
     if(!combo) return null;
-    if(combo.type==='single') return voiceCardSj(cards[0]);
-    if(combo.type==='pair') return cards[0].joker ? ['对'+(cards[0].joker==='B'?'大王':'小王')] : ['对', ...voiceCardSj(cards[0])];
-    if(combo.type==='tractor') return ['拖拉机'];
-    if(combo.type==='throw') return ['甩牌'];
+    const trumpLead = cards.length && isTrump(cards[0]);
+    if(combo.type==='single') return trumpLead ? ['掉主', ...voiceCardSj(cards[0])] : voiceCardSj(cards[0]);
+    if(combo.type==='pair'){
+      const base = cards[0].joker ? ['对'+(cards[0].joker==='B'?'大王':'小王')] : ['对', ...voiceCardSj(cards[0])];
+      return trumpLead ? ['掉主', ...base] : base;
+    }
+    if(combo.type==='tractor') return trumpLead ? ['掉主', '拖拉机'] : ['拖拉机'];
+    if(combo.type==='throw') return trumpLead ? ['掉主', '甩牌'] : ['甩牌'];
     return null;
   }
   const lead=trick[0].combo;

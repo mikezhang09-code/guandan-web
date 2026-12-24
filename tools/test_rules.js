@@ -488,6 +488,36 @@ const SHENGJI_TESTS = `
     SLOG={}; endDeal(); const r3=SLOG.result; SLOG=null;
     check('升级: 抠底三连对按 ×8 计(30+20×8=190)', r3 && r3.defPoints===190, JSON.stringify(r3));
   }
+  // 领出主牌报"掉主"(包括打红桃 2 时出梅花 2 对子)
+  {
+    setTrump(2,'H');
+    turnPos=0;
+    const c2pair=[C('C',2),C('C',2)];
+    check('升级: 打红桃2时领出梅花2对子报"掉主对梅花二"',
+      JSON.stringify(callOutSj(0,c2pair,detectCombo(c2pair)))===JSON.stringify(['掉主','对','梅花','二']),
+      JSON.stringify(callOutSj(0,c2pair,detectCombo(c2pair))));
+    const c2=[C('C',2)];
+    check('升级: 打红桃2时领出单张梅花2报"掉主梅花二"',
+      JSON.stringify(callOutSj(0,c2,detectCombo(c2)))===JSON.stringify(['掉主','梅花','二']),
+      JSON.stringify(callOutSj(0,c2,detectCombo(c2))));
+    const sa=[C('S',14)];
+    check('升级: 领出副牌黑桃A不报"掉主"',
+      JSON.stringify(callOutSj(0,sa,detectCombo(sa)))===JSON.stringify(['黑桃','a']),
+      JSON.stringify(callOutSj(0,sa,detectCombo(sa))));
+  }
+  // 无人亮主时直接打无主(首局与后续局都不重洗、不翻底)
+  {
+    for (const fd of [true, false]) {
+      firstDeal=fd; redealCount=0; declaration=null; trumpSuit=null; phase='declare';
+      kitty=[C('S',5),C('H',6),C('C',7),C('D',8),C('S',9),C('H',10),C('C',11),C('D',12)];
+      players=[0,1,2,3].map(i=>({idx:i,hand:[C('S',3),C('H',4)],lastShown:null}));
+      declarerSeat=0; declarerTeam=0;
+      finishDeclare();
+      check('升级: '+(fd?'首局':'后续局')+'无人亮主直接打无主(redealCount=0)',
+        trumpSuit==='NT' && redealCount===0 && phase==='bury',
+        'trumpSuit='+trumpSuit+' redealCount='+redealCount+' phase='+phase);
+    }
+  }
   this.__results=__results;
 `;
 

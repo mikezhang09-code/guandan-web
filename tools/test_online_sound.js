@@ -79,6 +79,11 @@ check('三段报牌语音全部来自 mp3', A.audioCalls.length === 3 &&
     A.audioCalls.every(a => /^\.\.\/voices\/2\/\d+\.mp3$/.test(a.url)), JSON.stringify(A.audioCalls.map(a => a.url)));
 check('语音播放提速 1.35 倍', A.audioCalls.every(a => a.playbackRate === 1.35));
 A.ctx.OnlineSound.stop();
+A.ctx.OnlineSound.speak(['掉主', '对', '梅花', '二'], 1);
+check('缺 mp3 的"掉主"用浏览器语音补播且不阻塞',
+    A.synthCalls.length === 1 && A.synthCalls[0].text === '掉主',
+    JSON.stringify(A.synthCalls.map(u => u.text)));
+A.ctx.OnlineSound.stop();
 
 /* ---------- 3. 报牌用语全部命中 VOICE_PHRASES ---------- */
 const card = (suit, rank, joker) => ({suit, rank, joker: joker || null});
@@ -101,6 +106,15 @@ const leads = [
     leadCall([], {type:'tractor'}),
     leadCall([], {type:'throw'})
 ];
+const trumpLeads = [
+    leadCall([card('C',2),card('C',2)], {type:'pair', group:'T'}),
+    leadCall([card('C',2)], {type:'single', group:'T'}),
+    leadCall([], {type:'tractor', group:'T'}),
+    leadCall([], {type:'throw', group:'T'})
+];
+check('升级领出主牌(含副级牌对 ♣2♣2)加"掉主"',
+    JSON.stringify(trumpLeads) === JSON.stringify([['掉主','对','梅花','二'],['掉主','梅花','二'],['掉主','拖拉机'],['掉主','甩牌']]),
+    JSON.stringify(trumpLeads));
 check('升级领出报牌: 黑桃a / 对红桃十 / 对大王 / 拖拉机 / 甩牌',
     JSON.stringify(leads) === JSON.stringify([['黑桃','a'],['对','红桃','十'],['对大王'],['拖拉机'],['甩牌']]),
     JSON.stringify(leads));
@@ -144,9 +158,12 @@ check('进入出牌阶段播报埋底', (ev = d(p, Object.assign({}, p, {phase:'
 
 const trickFrame = t => Object.assign(sjBase(), {phase:'play', trick:t, declarerSeat:2});
 const pair = {seat:2, cards:[card('H',10),card('H',10)], combo:{type:'pair',size:2,group:'T'}};
-check('出牌声 + 领出对子报牌', (ev = d(trickFrame([]), trickFrame([pair]), 'shengji'))
+check('出牌声 + 领出主牌对子报"掉主"', (ev = d(trickFrame([]), trickFrame([pair]), 'shengji'))
     .some(e => e.sfx === 'play' && e.seat === 2 && e.info.n === 2) &&
-    ev.some(e => e.text && JSON.stringify(e.text) === '["对","红桃","十"]'), JSON.stringify(ev));
+    ev.some(e => e.text && JSON.stringify(e.text) === '["掉主","对","红桃","十"]'), JSON.stringify(ev));
+const nonTrumpPair = {seat:2, cards:[card('H',10),card('H',10)], combo:{type:'pair',size:2,group:'H'}};
+check('领出副牌对子不加"掉主"', (ev = d(trickFrame([]), trickFrame([nonTrumpPair]), 'shengji'))
+    .some(e => e.text && JSON.stringify(e.text) === '["对","红桃","十"]'), JSON.stringify(ev));
 const follow = {seat:3, cards:[card('H',9)], combo:{type:'single',size:1,group:'H'}};
 check('跟牌不报(单机版同口径)', d(trickFrame([pair]), trickFrame([pair,follow]), 'shengji')
     .every(e => e.type !== 'speak'), '跟牌不应有人声');
