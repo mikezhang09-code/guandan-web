@@ -12,14 +12,38 @@
 <link rel="stylesheet" href="../theme.css">
 <style>
   /* 座位坐标 —— 与单机页一致; 视觉 token 与组件样式都在 theme.css */
-  #seat2 { top: 6px; left: 50%; transform: translateX(-50%); }
-  #seat1 { top: 38%; right: 4%; transform: translateY(-50%); }
-  #seat3 { top: 38%; left: 4%; transform: translateY(-50%); }
-  #seat0 { bottom: 2%; left: 50%; transform: translateX(-50%); display:none; }
+  #seat2 { top: 4px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 96%; }
+  #seat2 .seat-top { display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+  #seat1 { top: 50%; right: 3%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  #seat3 { top: 50%; left: 3%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  #seat0 { bottom: 2px; left: 50%; transform: translateX(-50%); display: none; flex-direction: column; align-items: center; gap: 4px; }
+  #seat0 .seat-meta { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+  .seat .seat-main { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+  #seat1 .seat-main { flex-direction: row-reverse; }
+  .seat .seat-badges { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .seat .seat-badges:empty { display: none; }
+  #seat3 .seat-badges { justify-content: flex-start; }
+  #seat1 .seat-badges { justify-content: flex-end; }
+  .seat .count { margin-top: 0; white-space: nowrap; }
+  .seat .decl-badge, .seat .void-badge { margin-top: 0; white-space: nowrap; }
+  #seat1 .played { justify-content: flex-end; max-width: min(240px, 42vw); }
+  #seat3 .played { justify-content: flex-start; max-width: min(240px, 42vw); }
+  #seat2 .played { max-width: min(360px, 86vw); }
+  #seat0 .played { max-width: min(360px, 86vw); }
+  @media (min-width: 700px) {
+    #seat1 .played, #seat3 .played { max-width: min(360px, 38vw); }
+  }
+  [data-orient="landscape"] #seat1,
+  [data-orient="landscape"] #seat3 { top: 56%; }
   .cg-stat { padding: 1px 6px; border-radius: 7px; border: 1px solid transparent; }
   .cg-stat.cg-stat-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
   .cg-stat.cg-stat-on .cg-stat-lbl { color: var(--accent); font-weight: 700; }
   .cg-ov-btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  .kitty-row { margin: 8px 0 6px; }
+  .kitty-lbl { font-size: 12px; color: var(--sub); margin-bottom: 6px; }
+  .kitty-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  .kitty-cards .card.mini { width: 29px; height: 42px; cursor: default; pointer-events: none; }
+  .kitty-cards .card.mini .r-wide { font-size: 11px; letter-spacing: -0.5px; }
   .seat .name.mate::after { content: " · 队友"; color: var(--accent); }
   .seat .name.offline { opacity:.6; }
   /* 简洁布局: 顶部 HUD 已显示 我方/对方/叫主/得分, 去掉多余信息条与桌面中央得分框 */
@@ -142,10 +166,10 @@
   <div class="cg-table">
     <div class="cg-center cg-center-watermark" id="center-hint">升级</div>
     <div id="scoreBox" aria-live="polite"><div class="cg-center-lbl" id="scoreLbl"></div><div class="pts"><span id="scoreVal">0</span><small> / 80</small></div><div class="cg-center-bar"><div id="scoreBar"></div></div></div>
-    <div class="seat" id="seat2"><div class="name-row"><span class="name">对家</span></div><div class="count"></div><div class="played"></div></div>
-    <div class="seat" id="seat1"><div class="name-row"><span class="name">右家</span></div><div class="count"></div><div class="played"></div></div>
-    <div class="seat" id="seat3"><div class="name-row"><span class="name">左家</span></div><div class="count"></div><div class="played"></div></div>
-    <div class="seat" id="seat0"><div class="name-row"><span class="name">你</span></div><div class="played"></div></div>
+    <div class="seat" id="seat2"><div class="seat-top"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">对家</span></div><div class="count"></div></div></div><div class="played"></div></div>
+    <div class="seat" id="seat1"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">右家</span></div><div class="count"></div></div><div class="played"></div></div>
+    <div class="seat" id="seat3"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">左家</span></div><div class="count"></div></div><div class="played"></div></div>
+    <div class="seat" id="seat0"><div class="played"></div><div class="seat-meta"><div class="seat-badges"></div><div class="name-row"><span class="name">你</span></div></div></div>
   </div>
 
   <div id="hand-area">
@@ -273,7 +297,7 @@
   function noteThrowFail(v) {
     var f = v.throwFail, seq = f ? f.seq : 0;
     if (f && lastThrowSeq >= 0 && seq > lastThrowSeq) {
-      CardTableUI.toast((f.seat === mySeat ? '你' : nameOf(f.seat)) + ' 甩牌失败，只能出最小的牌，收回 ' + f.back + ' 张', 'warn', 3200);
+      CardTableUI.toast((f.seat === mySeat ? '你' : nameOf(f.seat)) + ' 甩牌失败，只能出会被压住的那一手，收回 ' + f.back + ' 张', 'warn', 3200);
     }
     lastThrowSeq = seq;
   }
@@ -544,6 +568,24 @@
       if (!chip) { chip = document.createElement('span'); chip.className = 'dealer-chip'; chip.textContent = '庄'; chip.title = '庄家'; nr.appendChild(chip); }
     } else if (chip) chip.remove();
   }
+  function syncSeatBadges(seatEl, logical, rel) {
+    var badges = seatEl.querySelector('.seat-badges') || seatEl;
+    var db = badges.querySelector('.decl-badge');
+    if (view.declaration && view.declaration.seat === logical) {
+      if (!db) { db = document.createElement('div'); db.className = 'decl-badge'; badges.appendChild(db); }
+      var suitRed = view.declaration.suit !== 'NT' && RED.has(view.declaration.suit);
+      db.classList.toggle('red', suitRed);
+      db.textContent = '主 ' + (view.declaration.suit === 'NT' ? '无主' : SUIT_SYM[view.declaration.suit]);
+    } else if (db) db.remove();
+    if (rel !== 0) {
+      var vb = badges.querySelector('.void-badge');
+      var voids = (view.voidGroups && view.voidGroups[logical]) || [];
+      if (voids.length) {
+        if (!vb) { vb = document.createElement('div'); vb.className = 'void-badge'; badges.appendChild(vb); }
+        vb.textContent = '缺' + voids.map(function (g) { return g === 'T' ? '主牌' : SUIT_NAME[g]; }).join('、');
+      } else if (vb) vb.remove();
+    }
+  }
   function renderSeat(rel) {
     var logical = (mySeat + rel) % 4;
     var seatEl = $('seat' + rel);
@@ -552,6 +594,7 @@
     nm.classList.toggle('mate', logical % 2 === mySeat % 2 && rel !== 0);
     nm.classList.toggle('offline', !!(seats[logical] && !seats[logical].connected));
     syncDealerChip(seatEl, logical === view.declarerSeat);
+    syncSeatBadges(seatEl, logical, rel);
     seatEl.classList.toggle('winner', !!view.trickDone && view.trickDone.winner === logical);
     seatEl.classList.toggle('turn', view.currentPlayer === logical
       && (view.phase === 'play' || view.phase === 'bury'));
@@ -673,9 +716,11 @@
     var seat0 = $('seat0');
     var mine = shownOf(mySeat);
     var myDealer = view.declarerSeat === mySeat;
+    var myDeclared = !!(view.declaration && view.declaration.seat === mySeat);
     syncDealerChip(seat0, myDealer);
+    syncSeatBadges(seat0, mySeat, 0);
     seat0.classList.toggle('winner', !!view.trickDone && view.trickDone.winner === mySeat);
-    seat0.style.display = (myDealer || (Array.isArray(mine) && mine.length)) ? 'block' : 'none';
+    seat0.style.display = (myDealer || myDeclared || (Array.isArray(mine) && mine.length)) ? 'flex' : 'none';
     var pl = seat0.querySelector('.played'); pl.innerHTML = '';
     if (Array.isArray(mine)) mine.forEach(function (c) { pl.appendChild(cardEl(c, 'mini')); });
 
@@ -787,6 +832,22 @@
     renderHand();
   }
 
+  function kittyHtml(cards) {
+    if (!cards || !cards.length) return '<div class="kitty-row"><div class="kitty-lbl">底牌：无</div></div>';
+    var ord = { S: 1, H: 2, C: 3, D: 4 };
+    var sorted = cards.slice().sort(function (a, b) {
+      var ta = isTrump(a) ? 0 : ord[a.suit], tb = isTrump(b) ? 0 : ord[b.suit];
+      return ta - tb || cardPower(b) - cardPower(a) || (a.suit < b.suit ? -1 : a.suit > b.suit ? 1 : 0);
+    });
+    var items = sorted.map(function (c) {
+      var cls = 'card mini' + ((c.joker || RED.has(c.suit)) ? ' red' : '') + (isTrump(c) ? ' tr' : '') + (isPoint(c) ? ' pt' : '');
+      if (c.joker) return '<span class="' + cls + '" aria-label="' + esc(cardName(c)) + '"><span class="r">' + (c.joker === 'B' ? '大' : '小') + '</span><span class="s">王</span></span>';
+      var rt = rankText(c);
+      return '<span class="' + cls + '" aria-label="' + esc(cardName(c)) + '"><span class="r' + (rt === '10' ? ' r-wide' : '') + '">' + rt + '</span><span class="s">' + SUIT_SYM[c.suit] + '</span></span>';
+    }).join('');
+    return '<div class="kitty-row"><div class="kitty-lbl">底牌（' + cards.length + '张）</div><div class="kitty-cards">' + items + '</div></div>';
+  }
+
   function showResult() {
     var r = view.result;
     /* 服务端文案是 0 号座位视角, 这里按结构化字段自己排版; r.who = 本局胜方, r.dealerTeam = 本局庄家 */
@@ -797,8 +858,8 @@
     var sum = '闲家（' + teamLabel(defTeam) + '）得分 <b>' + r.basePoints + '</b>';
     if (r.bonus) sum += ' ＋ 扣底 ' + r.bonus + '（底分 ' + r.kittyPoints + '×' + r.kittyMult + '）';
     if (r.bonus) sum += ' = <b>' + r.defPoints + '</b>';
-    var body = '<div style="font-family:var(--font-body);font-size:13px;line-height:1.9;color:var(--ink)">' + sum + '<br>'
-      + '底牌：' + ((view.kitty || []).map(cardName).join(' ') || '无') + '<br>'
+    var body = '<div style="font-family:var(--font-body);font-size:13px;line-height:1.9;color:var(--ink)">' + sum
+      + kittyHtml(view.kitty)
       + '级别：我方 ' + levelText(r.teamLevels[mySeat % 2]) + ' · 对方 ' + levelText(r.teamLevels[(mySeat + 1) % 2]);
     if (!r.gameOver) body += '<br>下局庄家：' + esc(r.declarerSeat === mySeat ? '你' : nameOf(r.declarerSeat));
     body += '</div>' + GameLog.dealActions('../');

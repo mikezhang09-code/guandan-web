@@ -13,11 +13,19 @@
 <style>
   /* 本文件只保留座位/牌堆的具体坐标, 以及本页独有的结构(出牌区独立于座位、按列堆叠卡牌+徽标)。
      视觉 token 与共用组件样式都在 theme.css 里。 */
-  #seat2 { top: 4px; left: 50%; transform: translateX(-50%); }
-  #seat1 { top: 38%; right: 4%; transform: translateY(-50%); }
-  #seat3 { top: 38%; left: 4%; transform: translateY(-50%); }
-  #seat0 { bottom: 2px; left: 50%; transform: translateX(-50%); }
+  #seat2 { top: 4px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; max-width: 96%; }
+  #seat1 { top: auto; bottom: calc(50% + 28px); right: 4%; transform: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  #seat3 { top: auto; bottom: calc(50% + 28px); left: 4%; transform: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  #seat0 { bottom: 2px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
   #seat0 .name { display: none; }
+  .seat .seat-main { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+  #seat1 .seat-main { flex-direction: row-reverse; }
+  .seat .seat-badges { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .seat .seat-badges:empty { display: none; }
+  #seat3 .seat-badges { justify-content: flex-start; }
+  #seat1 .seat-badges { justify-content: flex-end; }
+  .seat .count { margin-top: 0; white-space: nowrap; }
+  .seat .decl-badge, .seat .void-badge { margin-top: 0; white-space: nowrap; }
   /* 出牌区集中到牌桌中央(各家朝中间打), 独立于座位定位; 按列堆叠: 牌行在上, 徽标(当前最大/赢墩)在下 */
   .played { position: absolute; flex-direction: column; align-items: center; max-width: min(240px, 44vw); }
   @media (min-width: 700px) {
@@ -26,18 +34,27 @@
   @media (min-width: 1000px) {
     .played { max-width: min(440px, 40vw); }
   }
-  #play2 { top: 20%; left: 50%; transform: translateX(-50%); }
+  #play2 { top: max(46px, 16%); left: 50%; transform: translateX(-50%); }
   #play0 { bottom: 18%; left: 50%; transform: translateX(-50%); }
-  #play1 { top: 46%; right: 15%; transform: translateY(-50%); }
-  #play3 { top: 46%; left: 15%; transform: translateY(-50%); }
-  [data-orient="landscape"] #play2 { top: 22%; }
-  [data-orient="landscape"] #play0 { bottom: 16%; }
-  [data-orient="landscape"] #play1 { right: 14%; }
-  [data-orient="landscape"] #play3 { left: 14%; }
+  #play1 { top: 50%; right: 15%; transform: translateY(-50%); }
+  #play3 { top: 50%; left: 15%; transform: translateY(-50%); }
+  [data-orient="landscape"] #seat1,
+  [data-orient="landscape"] #seat3 { bottom: calc(44% + 28px); }
+  [data-orient="landscape"] #play2 { top: max(46px, 22%); }
+  [data-orient="landscape"] #play0 { bottom: 32px; }
+  [data-orient="landscape"] #play1 { top: 56%; right: 14%; }
+  [data-orient="landscape"] #play3 { top: 56%; left: 14%; }
   /* 简洁布局: 顶部 HUD 已显示 我方/对方/主牌/得分, 去掉多余提示/事件/记牌条让牌桌更清爽 */
   #infoLine, #coachLine, #eventLine, #tracker { display: none; }
   .cg-phase.is-play { display: none; }
   .cg-ov-btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .kitty-row { margin: 8px 0 6px; }
+  .kitty-lbl { font-size: 12px; color: var(--sub); margin-bottom: 6px; }
+  .kitty-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  .kitty-cards .card.mini { width: 29px; height: 42px; cursor: default; pointer-events: none; }
+  .kitty-cards .card.mini .r-wide { font-size: 11px; letter-spacing: -0.5px; }
+  .deal-levels { margin: 6px 0 2px; font-size: 12.5px; color: var(--sub); }
+  .deal-levels b { color: var(--ink); }
 </style>
 </head>
 <body>
@@ -75,10 +92,10 @@
 
   <div class="cg-table">
     <div class="cg-center" id="center-hint"></div>
-    <div class="seat" id="seat2"><div class="name-row"><span class="name">对家</span></div><div class="count"></div></div>
-    <div class="seat" id="seat1"><div class="name-row"><span class="name">右家</span></div><div class="count"></div></div>
-    <div class="seat" id="seat3"><div class="name-row"><span class="name">左家</span></div><div class="count"></div></div>
-    <div class="seat" id="seat0"><div class="name-row"><span class="name">你</span></div></div>
+    <div class="seat" id="seat2"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">对家</span></div><div class="count"></div></div></div>
+    <div class="seat" id="seat1"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">右家</span></div><div class="count"></div></div></div>
+    <div class="seat" id="seat3"><div class="seat-badges"></div><div class="seat-main"><div class="name-row"><span class="name">左家</span></div><div class="count"></div></div></div>
+    <div class="seat" id="seat0"><div class="seat-badges"></div><div class="name-row"><span class="name">你</span></div></div>
     <!-- 出牌区: 集中在牌桌中央 -->
     <div class="played" id="play2"></div>
     <div class="played" id="play1"></div>
@@ -293,13 +310,16 @@ function loadMatchSj(){
   }catch(e){ return false; }
 }
 function clearMatchSj(){ try{ localStorage.removeItem(MATCH_KEY); localStorage.removeItem(ACTIVE_KEY); }catch(e){} }
-function levelLadderHtmlSj(){
-  let out='<div class="cg-ladder">';
-  for(let v=2;v<=14;v++){
-    let cls=''; if(teamLevels[0]===v) cls=' class="on-you"'; else if(teamLevels[1]===v) cls=' class="on-opp"';
-    out+='<span'+cls+'>'+rankText({rank:v})+'</span>';
-  }
-  return out+'</div><div>高亮为当前级别（我方优先）</div>';
+function kittyHtmlSj(cards){
+  if(!cards || !cards.length) return '<div class="kitty-row"><div class="kitty-lbl">底牌：无</div></div>';
+  const sorted=cards.slice(); sortHand(sorted);
+  const items=sorted.map(c=>{
+    const cls='card mini'+((c.joker||RED.has(c.suit))?' red':'')+(isTrump(c)?' tr':'')+(pts(c)?' pt':'');
+    if(c.joker) return `<span class="${cls}" aria-label="${c.joker==='B'?'大王':'小王'}"><span class="r">${c.joker==='B'?'大':'小'}</span><span class="s">王</span></span>`;
+    const rt=rankText(c);
+    return `<span class="${cls}" aria-label="${rt}${SUIT_SYM[c.suit]}"><span class="r${rt==='10'?' r-wide':''}">${rt}</span><span class="s">${SUIT_SYM[c.suit]}</span></span>`;
+  }).join('');
+  return `<div class="kitty-row"><div class="kitty-lbl">底牌（${cards.length}张）</div><div class="kitty-cards">${items}</div></div>`;
 }
 
 function buildSeq(){ SEQ=[]; SEQIDX={}; for(let r=2;r<=14;r++) if(r!==level) SEQ.push(r);
@@ -490,6 +510,7 @@ function renderSeat(i, leader){ const seat=document.getElementById('seat'+i), p=
   seat.classList.toggle('is-dealer', isDealer);
   const nameRow=seat.querySelector('.name-row');
   const nm=seat.querySelector('.name');
+  const badges=seat.querySelector('.seat-badges')||seat;
   if(nm){
     nm.classList.toggle('dealer', isDealer);
     let dchip=seat.querySelector('.dealer-chip');
@@ -498,7 +519,7 @@ function renderSeat(i, leader){ const seat=document.getElementById('seat'+i), p=
     } else if(dchip) dchip.remove();
     let db=seat.querySelector('.decl-badge');
     if(declaration && declaration.seat===i){
-      if(!db){ db=document.createElement('div'); db.className='decl-badge'; seat.appendChild(db); }
+      if(!db){ db=document.createElement('div'); db.className='decl-badge'; badges.appendChild(db); }
       const suitRed = declaration.suit!=='NT' && RED.has(declaration.suit);
       db.classList.toggle('red', suitRed);
       db.textContent = '主 ' + (declaration.suit==='NT'?'无主':SUIT_SYM[declaration.suit]);
@@ -508,7 +529,7 @@ function renderSeat(i, leader){ const seat=document.getElementById('seat'+i), p=
     let vb=seat.querySelector('.void-badge');
     const voids=voidGroups[i]?[...voidGroups[i]]:[];
     if(voids.length){
-      if(!vb){ vb=document.createElement('div'); vb.className='void-badge'; seat.appendChild(vb); }
+      if(!vb){ vb=document.createElement('div'); vb.className='void-badge'; badges.appendChild(vb); }
       vb.textContent='缺'+voids.map(g=>g==='T'?'主牌':SUIT_NAME[g]).join('、');
     } else if(vb) vb.remove();
   }
@@ -621,7 +642,7 @@ function selectionPreviewSj(){
     const tw=validateThrow(sel);
     if(tw.ok){
       const fail=throwBeatable(sel,tw.group,0);
-      if(fail) return {warn:true,text:`甩牌会被压：按出牌只会出最小的牌 ${cardsTextSj(fail)}`};
+      if(fail) return {warn:true,text:`甩牌会被压：${cardsTextSj(fail)} 会被压住，按出牌只会出这一手`};
       return {text:`甩牌（${sel.length}张，一时无人能压）`};
     }
     return {warn:true,text:`已选 ${sel.length} 张：${tw.why}`};
@@ -1096,7 +1117,7 @@ function takeTurn(){
     let cards = turnPos===0? aiLead(seat) : aiFollow(seat);
     if(turnPos===0 && !detectCombo(cards)){          // AI 甩牌也按同一规则判定(AI 只甩稳的, 正常不会失败)
       const tw=validateThrow(cards), fail=tw.ok ? throwBeatable(cards, tw.group, seat) : null;
-      if(fail){ throwFailed(seat, cards, fail); toast(`${NAMES[seat]} 甩牌失败，只能出最小的牌 ${cardsTextSj(fail)}`,'warn',2200); cards=fail; }
+      if(fail){ throwFailed(seat, cards, fail); toast(`${NAMES[seat]} 甩牌失败，只能出 ${cardsTextSj(fail)}`,'warn',2200); cards=fail; }
     }
     commit(seat,cards);
   };
@@ -1417,7 +1438,8 @@ function aiFollow(seat){
 /* ===== 甩牌 =====
    规则: 领出时可把同一门花色的多张牌一起甩出。只有当甩出的每一手(单张/对子)
    都没有对手能压过(同花色更大的牌都已出过或在自己手里)时才甩得出去;
-   只要有一手能被压, 即甩牌失败, 不罚分, 只惩罚强制打出整组里最小的一张牌。 */
+   只要有一手能被压, 即甩牌失败, 不罚分, 强制打出被压住的那一类里最小的一手
+   (单张被压出最小单张, 对子被压出最小对子, 拖拉机被压出那条拖拉机)。 */
 function validateThrow(sel){
   if(sel.length<2) return {ok:false, why:'请出单张/对子/连对，或同花色多张甩牌'};
   const g = isTrump(sel[0]) ? 'T' : sel[0].suit;
@@ -1445,11 +1467,11 @@ function oppMaxPairVal(og){                    // 某玩家该组内最大对子
   for(const c of og){ const k=comboKey(c); m[k]=(m[k]||0)+1; if(m[k]>=2) best=Math.max(best,tval(c)); }
   return best;
 }
-// 甩牌失败: 不罚分, 强制只出整组里最小的一张牌
+// 甩牌失败: 不罚分, 强制只出被压住的那一手
 function throwFailed(seat, sel, forced){
   const back=sel.length-forced.length;
   if(SLOG) SLOG.moves.push({seat, throwFailed:sel.map(cc), forced:forced.map(cc)});
-  log(`${NAMES[seat]} 甩牌失败，只能出最小的牌 ${cardsTextSj(forced)}，收回 ${back} 张`);
+  log(`${NAMES[seat]} 甩牌失败，只能出 ${cardsTextSj(forced)}，收回 ${back} 张`);
   return 0;
 }
 function smallestOf(sel){ return sel.slice().sort((a,b)=>tval(a)-tval(b))[0]; }
@@ -1498,23 +1520,25 @@ function countPairs(cards, group){
     const k=comboKey(c); m[k]=(m[k]||0)+1; if(m[k]%2===0) n++; }
   return n;
 }
-// 甩牌是否会被压: 返回需强制打出的最小单张([card], 失败) 或 null(成功)。
-// 只要有任意一手(单张/独立对子/拖拉机)能被其他玩家压过, 即甩牌失败, 只惩罚出整组里最小的一张牌。
+// 甩牌是否会被压: 返回需强制打出的那一手牌(数组, 失败) 或 null(成功)。
+// 连对(拖拉机)只能被对手同样张数(或更长里含相同张数连续段)的拖拉机压过, 不是随便两个更大的散对子就能压;
+// 独立对子/单张则按原规则, 对手有更大的对子/单张就算能压(例如甩 A44 且 44 被压时强制出 44)。
 function throwBeatable(sel, group, seat){
   const {tractors, pairs, singles}=decomposeThrow(sel);
   const opps=players.filter(p=>p.idx!==seat);
-  const smallestCard=()=>[smallestOf(sel)];
+  const smallestSingle=()=>[smallestOf(singles)];
+  const smallestPair=()=>pairCardsOf(sel, smallestOf(pairs));
   for(const opp of opps){
     const og=opp.hand.filter(c=>inGroup(c,group));
     if(!og.length) continue;
     const maxSingle=Math.max(...og.map(tval));
-    for(const s of singles) if(maxSingle>tval(s)) return smallestCard();
+    for(const s of singles) if(maxSingle>tval(s)) return smallestSingle();
     if(pairs.length){ const mp=oppMaxPairVal(og);
-      for(const p of pairs) if(mp>tval(p)) return smallestCard(); }
+      for(const p of pairs) if(mp>tval(p)) return smallestPair(); }
     for(const tr of tractors){
       const oppTr=tractorsOf(og, tr.length*2);
       const oppTrMax=oppTr.length ? Math.max(...oppTr.map(t=>Math.max(...t.map(tval)))) : -1;
-      if(oppTrMax>Math.max(...tr.map(tval))) return smallestCard();
+      if(oppTrMax>Math.max(...tr.map(tval))) return tr.flatMap(rep=>pairCardsOf(sel,rep));
     }
   }
   return null;
@@ -1622,7 +1646,7 @@ function onPlay(){ if(!(phase==='play'&&trickOrder[turnPos]===0)) return;
       const fail=throwBeatable(sel, tw.group, 0);
       if(fail){
         throwFailed(0, sel, fail);
-        flash(`甩牌失败：只能出最小的牌 ${cardsTextSj(fail)}`);
+        flash(`甩牌失败：${cardsTextSj(fail)} 会被压住，只能出这一手`);
         selected.clear(); commit(0,fail); return;
       }
     }
@@ -1668,7 +1692,7 @@ function endDeal(){
   const dealLevel=level; let body, title, win=false;
   body=`闲家(${def===0?'我方':'对方'})得分：<b>${teamPoints[def]}</b>`+
        (bonus?` ＋扣底翻倍 ${bonus}（底分${kittyPts}×${mult}）`:'')+
-       (bonus?` = <b>${d}</b>`:'')+`<br>底牌：${kitty.map(rankText).join(' ')||'无'}`;
+       (bonus?` = <b>${d}</b>`:'')+kittyHtmlSj(kitty);
   let newTeam, newSeat, gain=0, who;
   if(d<80){ who=declarerTeam; gain = d===0?3 : d<40?2 : 1; newTeam=declarerTeam; newSeat=(declarerSeat+2)%4; }
   else { who=def; gain = Math.floor((d-80)/40); newTeam=def; newSeat=(declarerSeat+1)%4; }   // 80 上台, 之后每 40 分升一级(扣底翻倍后可超过 200)
@@ -1696,7 +1720,7 @@ function endDeal(){
   if(SLOG){ SLOG.result={defPoints:d, who, gain, basePoints:teamPoints[def], kittyBonus:bonus};
     if(window.GameLog) GameLog.saveDeal({...SLOG, source:'单机', me:0, names:NAMES, aiParams:AI_PARAMS_S}); }
   recordStatsS(def, d, who, gain, win);
-  body+=levelLadderHtmlSj();
+  body+=`<div class="deal-levels">当前级别：我方 <b>${rankText({rank:teamLevels[0]})}</b> · 对方 <b>${rankText({rank:teamLevels[1]})}</b></div>`;
   if(window.GameLog) body+=GameLog.dealActions('');
   if(gameOver) clearMatchSj(); else saveMatchSj();
   showOverlay(title, body, ()=>{ if(gameOver) newGame(true); else startDeal(); }, gameOver?'再来一局':'下一局');

@@ -502,7 +502,7 @@ class ShengjiEngine {
                     const fail=throwBeatable(cards,tw.group,seat);
                     if(fail){
                         if(${!!human}) sjSuggest(seat);
-                        // 与单机一致: 甩牌失败不罚分, 只强制打出最小的那一张
+                        // 与单机一致: 甩牌失败不罚分, 强制打出被压住的那一手
                         throwFailed(seat,cards,fail);
                         commit(seat,fail);
                         return {ok:true,throwFail:{seat, back:cards.length-fail.length}};
@@ -662,7 +662,7 @@ class ShengjiEngine {
                                   combo:t.combo?{type:t.combo.type,size:t.combo.size,group:t.combo.group}:null})),
             trickOrder:trickOrder.slice(), turnPos, leadSeat,
             kitty:kitty.map(c=>({...c})), kittyCount:kitty.length,
-            teamPoints:teamPoints.slice(),
+            teamPoints:teamPoints.slice(), voidGroups:voidGroups.map(g=>[...g]),
             recent:recentTricksSj.slice(0,4), firstDeal, redeal:redealCount, declareLeft:declareLeft(), gameOver
         })`);
         const phase = this.deal.phase;
@@ -683,7 +683,7 @@ class ShengjiEngine {
             players: st.counts.map((n, i) => ({idx: i, count: n, lastShown: st.shown[i]})),
             trick: st.trick, trickOrder: st.trickOrder, turnPos: st.turnPos, leadSeat: st.leadSeat,
             kitty: phase === 'over' ? st.kitty : null, kittyCount: st.kittyCount,
-            teamPoints: st.teamPoints,
+            teamPoints: st.teamPoints, voidGroups: st.voidGroups,
             recentTricks: st.recent, firstDeal: st.firstDeal, redeal: st.redeal,
             declareLeft: st.declareLeft,
             dealIdx: this.deal.dealIdx || 0, dealTotal: DEAL_TOTAL,

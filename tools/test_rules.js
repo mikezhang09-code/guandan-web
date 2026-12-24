@@ -410,7 +410,7 @@ const SHENGJI_TESTS = `
     check('升级: 没有级牌按最大的一张, 一样大取先翻到的(方块 K)', k.suit==='D' && k.idx===2, JSON.stringify(k));
   }
   check('升级: 出牌逆时针, 你的下家坐在右手边', NAMES[1]==='右家' && NAMES[3]==='左家', NAMES.join(','));
-  // 甩牌失败: 只惩罚出整组里最小的一张牌(即使被压的是对子)
+  // 甩牌失败: 强制出被压住的那一手(比如甩 A44 且 44 被压, 就出 44 而不是单张 4)
   {
     setTrump(2,'S');
     players=[0,1,2,3].map(i=>({idx:i,hand:[],lastShown:null}));
@@ -420,13 +420,13 @@ const SHENGJI_TESTS = `
     players[2].hand=[C('C',6)]; players[3].hand=[C('C',7)];
     const fail=throwBeatable(sel,'H',0);
     const arr=Array.isArray(fail)?fail:(fail?[fail]:[]);
-    check('升级: 对子被压甩牌失败时只出最小的一张牌', arr.length===1 && arr[0].rank===12, names(arr));
-    const sel2=[a,...qq,C('H',9)];
-    players[0].hand=[...sel2,C('C',3)];
-    players[1].hand=[C('H',13),C('H',13),C('C',5)];     // 只能压 QQ, 但仍强制出整组最小的 ♥9
-    const fail2=throwBeatable(sel2,'H',0);
-    const arr2=Array.isArray(fail2)?fail2:(fail2?[fail2]:[]);
-    check('升级: 含更小单张时甩牌失败强制出整组最小的单张', arr2.length===1 && arr2[0].rank===9, names(arr2));
+    check('升级: 对子被压甩牌失败时强制出被压的对子', arr.length===2 && arr.every(c=>c.rank===12), names(arr));
+    const sel44=[C('H',14),C('H',4),C('H',4)];
+    players[0].hand=[...sel44,C('C',3)];
+    players[1].hand=[C('H',5),C('H',5),C('C',5)];       // 对手有 55, 压住 44
+    const fail44=throwBeatable(sel44,'H',0);
+    const arr44=Array.isArray(fail44)?fail44:(fail44?[fail44]:[]);
+    check('升级: 甩 A44 且 44 被压时强制出 44(不是单张 4)', arr44.length===2 && arr44.every(c=>c.rank===4), names(arr44));
     players[1].hand=[C('H',3),C('C',5)];
     check('升级: 无人能压时甩牌成功', !throwBeatable(sel,'H',0));
   }

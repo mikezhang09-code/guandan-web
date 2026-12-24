@@ -391,7 +391,7 @@ function testMultiDeals() {
     e._clearTimer();
 }
 
-/* ---------- 9. 甩牌失败: 不罚分, 只强制打出最小的那一张 ---------- */
+/* ---------- 9. 甩牌失败: 不罚分, 强制打出被压住的那一手 ---------- */
 function testThrowFail() {
     section('甩牌失败');
     const e = mk(5);
