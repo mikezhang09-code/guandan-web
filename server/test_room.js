@@ -444,6 +444,16 @@ function paced(game, seed) {
             const b = room.join('客', undefined, 2);
             check(` ${game} 开局后加入指定空位 2 成功`, b.ok && b.seat === 2 && room.seatOf(b.token) === 2, JSON.stringify(b));
             check(` ${game} 开局后加入无效座位被拒`, !room.join('丙', undefined, 9).ok);
+            // 牌局中掉线: 1 分钟内座位给本人留着; 超过 1 分钟算空位, 别人(或换了设备的本人)可以选座接替,
+            // 原 token 回来时会话失效
+            room.disconnect(b.token);
+            check(` ${game} 刚掉线的座位不能被选`, room.join('丁', undefined, 2).code === 'SEAT_TAKEN' && room.freeSeats() === 2);
+            room.seats[2].offlineAt = Date.now() - 61 * 1000;
+            check(` ${game} 掉线超过 1 分钟: 算空位并标 stale`, room.freeSeats() === 3 && room.occupancy()[2].stale === true);
+            const d = room.join('丁', undefined, 2);
+            check(` ${game} 掉线超过 1 分钟的座位可被选座接替`, d.ok && d.seat === 2 && room.seats[2].name === '丁', JSON.stringify(d));
+            check(` ${game} 原主人带旧 token 回来: 会话失效`, room.join('客', b.token).code === 'SESSION_EXPIRED');
+            check(` ${game} 接替者拿到该座位的视图`, !!room.engine.viewFor(2).hand);
             room.dispose();
         }
     }

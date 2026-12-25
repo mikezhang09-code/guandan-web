@@ -531,7 +531,8 @@
       var isMe = !picking && logical === mySeat;
       var isMate = !picking && !isMe && (logical % 2 === mySeat % 2);
       var teamTag = (logical % 2 === 0) ? '东西队' : '南北队';
-      var emptyOrGone = !occ;
+      // 离线超过 1 分钟的座位(服务端标 stale)和空位一样可以坐: 牌局中由电脑代打着
+      var emptyOrGone = !occ || (occ.stale && !isMe);
       var el = document.createElement(emptyOrGone ? 'button' : 'div');
       if (emptyOrGone) {
         el.type = 'button';
@@ -547,10 +548,10 @@
       who.textContent = COMPASS[logical] + ' · ' + teamTag + (isMe ? '（我）' : (isMate ? '（队友）' : ''));
       el.appendChild(who);
       var nm = document.createElement('span'); nm.className = 'nm';
-      nm.textContent = occ ? occ.name : (picking ? '空位（电脑）' : '空位');
+      nm.textContent = occ ? occ.name + (emptyOrGone ? '（离线）' : '') : (picking ? '空位（电脑）' : '空位');
       el.appendChild(nm);
       var st = document.createElement('span');
-      if (!occ) { st.className = 'rdy'; st.textContent = '坐这里'; }
+      if (emptyOrGone) { st.className = 'rdy'; st.textContent = '坐这里'; }
       else if (!occ.connected) { st.className = 'off'; st.textContent = '离线'; }
       else if (picking) { st.style.fontSize = '11px'; st.style.color = 'var(--sub)'; st.textContent = '已入座'; }
       else if (occ.ready) { st.className = 'rdy'; st.textContent = '✓ 已准备'; }

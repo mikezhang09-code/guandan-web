@@ -19,7 +19,7 @@ function newToken() {
    玩家看到的就是"我出了牌, 电脑都没动"(尤其三家全过、桌面立刻被清空时)。
    grace: 玩家掉线后先等一会儿再由 AI 代打, 手机切后台/网络抖动不至于被抢着出牌。 */
 const DEFAULT_PACE = { ai: 900, trick: 1300, tribute: 2500, grace: 15000 };
-const STALE_SEAT_MS = 60 * 1000;          // 等待室里离线超过这么久的座位可以让给新人
+const STALE_SEAT_MS = 60 * 1000;          // 离线超过这么久的座位可以让给别人(等待室换座 / 牌局中选座)
 const ROOM_IDLE_MS = 30 * 60 * 1000;      // 全员离线这么久后回收房间
 const RECORDS_MAX = 20;                   // 每个房间保留最近这么多局, 给牌局回看(一局约 10KB)
 const NAME_MAX = 12;
@@ -109,9 +109,11 @@ class Room {
         return { ok: true, seat, token };
     }
 
-    /* 等待室里离线太久的座位可以让给新人; 牌局中的掉线座位一直给本人留着 */
+    /* 离线太久的座位可以让给别人(等待室里换座, 牌局中选座接替): 掉线 15 秒后已由电脑代打,
+       超过 STALE_SEAT_MS 还没回来就视同空位。本人之后带旧 token 回来会拿到 SESSION_EXPIRED, 回大厅重新选座。
+       以前牌局中的掉线座位永远给本人留着, 换了设备(或会话丢了)回来连自己原来的座位都选不了。 */
     _stale(s) {
-        return !this.started && !!s && !s.connected && Date.now() - s.offlineAt > STALE_SEAT_MS;
+        return !!s && !s.connected && Date.now() - s.offlineAt > STALE_SEAT_MS;
     }
 
     /* 新人现在能坐的座位数, 与 join 同一口径 */
@@ -148,7 +150,7 @@ class Room {
     }
 
     occupancy() {
-        return this.seats.map(s => s ? { name: s.name, connected: s.connected, ready: s.ready } : null);
+        return this.seats.map(s => s ? { name: s.name, connected: s.connected, ready: s.ready, stale: this._stale(s) } : null);
     }
 
     /* ---------- 准备与开局 ---------- */

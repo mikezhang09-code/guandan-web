@@ -150,6 +150,11 @@ pushes a per-seat redacted view. Run all `server/test_*.js` after any change her
   played). Records hold all four hands, so `record()` must stay null until the deal is over. Changing the format means
   updating `replay.js` and keeping old files readable. Each room also keeps its last 20 finished records (`Room.records`, sent on
   `{type:'records'}`); the online page passes them to `ReplayView` as `remote` (`GameLog.remote`), merged with the browser's own by `id`.
+- Seats: before the start players move with `{type:'sit'}`; joining a started room without a token gets `pickSeat` and then
+  `join` with `seat`. A seat offline longer than `STALE_SEAT_MS` (60s) counts as free in both cases (`_stale`, shown via
+  `occupancy()[i].stale`); its old token then gets `SESSION_EXPIRED`. `net.js` keeps the session per tab (sessionStorage,
+  mirrored to localStorage) and a new tab resumes the saved seat only if no other open tab answers on its
+  BroadcastChannel; otherwise two tabs of one browser would fight over one seat (`replaced`).
 - `online/net.js` owns the socket: every message expects a reply within 8s or it reconnects, so every server command
   must answer with a push, a reply or an error.
 

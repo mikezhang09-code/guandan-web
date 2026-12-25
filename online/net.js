@@ -31,6 +31,19 @@
   function create(opt) {
     var ws = null, backoff = 500, failCount = 0, stopped = false;
     var reconnectTimer = null, pingTimer = null, replyTimer = null, connectTimer = null;
+    /* 会话按标签页保存(sessionStorage), 同时在 localStorage 留一份, 关掉浏览器再回来还能回到原座位。
+       新标签页只在"没有别的标签页正用着这份会话"时才接着用(BroadcastChannel 问一声), 否则当新玩家进大厅:
+       以前同一浏览器开第二个标签页会直接顶掉第一个标签页的座位, 一台电脑上没法试两个人选座。 */
+    var ownTab = false;          // 会话属于本标签页(本页建/入的房, 或本页刷新前就在用)
+    var chan = null;
+    try { chan = new BroadcastChannel('cg-online:' + opt.sessionKey); } catch (e) {}
+    if (chan) chan.onmessage = function (e) {
+      var d = e.data || {};
+      if (d.ask && ownTab && session && d.ask === session.token) chan.postMessage({ have: d.ask });
+      if (d.have && asking && asking.token === d.have) asking.busy = true;
+    };
+    var asking = null;           // 正在确认的会话 {token, busy}
+    var checked = false;         // 从 localStorage 接手的会话已确认过没人在用
     var session = load();
     /* 点了别人的邀请链接(房号与旧会话不同): 以链接为准, 不要自动跳回旧房间 */
     var invited = cleanCode(param('code'));
@@ -41,15 +54,20 @@
       try { var here = new URL(location.href); here.searchParams.delete('join'); history.replaceState(null, '', here); } catch (e) {}
     }
 
+    function parse(raw) {
+      try { var s = JSON.parse(raw || 'null'); return s && s.code && s.token ? s : null; } catch (e) { return null; }
+    }
     function load() {
-      try {
-        var s = JSON.parse(localStorage.getItem(opt.sessionKey) || 'null');
-        return s && s.code && s.token ? s : null;
-      } catch (e) { return null; }
+      var s = null;
+      try { s = parse(sessionStorage.getItem(opt.sessionKey)); } catch (e) {}
+      if (s) { ownTab = true; return s; }
+      try { return parse(localStorage.getItem(opt.sessionKey)); } catch (e) { return null; }
     }
     function save(s) {
-      session = s;
-      try { localStorage.setItem(opt.sessionKey, JSON.stringify(s)); } catch (e) {}
+      session = s; ownTab = true;
+      var raw = JSON.stringify(s);
+      try { sessionStorage.setItem(opt.sessionKey, raw); } catch (e) {}
+      try { localStorage.setItem(opt.sessionKey, raw); } catch (e) {}
       /* 地址栏跟着房号走, 刷新时才不会被旧邀请链接带偏 */
       try {
         var u = new URL(location.href); u.searchParams.set('code', s.code);
@@ -57,8 +75,18 @@
       } catch (e) {}
     }
     function clear() {
-      session = null;
-      try { localStorage.removeItem(opt.sessionKey); } catch (e) {}
+      var tok = session && session.token;
+      session = null; ownTab = false;
+      try { sessionStorage.removeItem(opt.sessionKey); } catch (e) {}
+      /* localStorage 里若已是别的标签页的会话, 留给它 */
+      try { var s = parse(localStorage.getItem(opt.sessionKey)); if (s && tok && s.token === tok) localStorage.removeItem(opt.sessionKey); } catch (e) {}
+    }
+    /* 从 localStorage 接手的会话: 先问其他标签页是否正用着, 300ms 内没人应就接着用 */
+    function checkFree(done) {
+      if (ownTab || checked || !chan || !session) { done(true); return; }
+      asking = { token: session.token, busy: false };
+      chan.postMessage({ ask: session.token });
+      setTimeout(function () { var busy = asking && asking.busy; asking = null; checked = true; done(!busy); }, 300);
     }
     function dropCodeParam() {
       try { var u = new URL(location.href); u.searchParams.delete('code'); history.replaceState(null, '', u); } catch (e) {}
@@ -121,10 +149,17 @@
         backoff = 500; failCount = 0;
         status(true, '已连接');
         pingTimer = setInterval(ping, PING_MS);
-        /* 有会话则自动回到原座位 */
-        if (session) raw({ type: 'join', game: opt.game, code: session.code, name: session.name, token: session.token });
-        else if (autoJoin) raw({ type: 'join', game: opt.game, code: invited, name: rememberName() });
-        autoJoin = false;
+        /* 有会话则自动回到原座位(除非这份会话正被本浏览器的另一个标签页用着) */
+        checkFree(function (free) {
+          if (!current() || !live()) return;
+          if (session && !free) {
+            session = null;
+            opt.toast('这个房间已在本浏览器的另一个标签页里打开；此页可以作为另一位玩家加入', 'info', 5000);
+          }
+          if (session) raw({ type: 'join', game: opt.game, code: session.code, name: session.name, token: session.token });
+          else if (autoJoin) raw({ type: 'join', game: opt.game, code: invited, name: rememberName() });
+          autoJoin = false;
+        });
       };
       socket.onmessage = function (e) {
         if (!current()) return;
