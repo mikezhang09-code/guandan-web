@@ -184,6 +184,15 @@ class Client {
     check('凭 token 重连回原座位', re && re.reconnected === true && re.seat === 1, JSON.stringify(re));
     check('重连带回视图', re && re.view && typeof re.view.seat === 'number');
 
+    // 11. 重开整场
+    cs[0].send({ type: 'reset' });
+    await sleep(250);
+    const rstMsg = cs[0].last('reset');
+    const rstState = cs[0].states().slice(-1)[0];
+    check('收到重开整场广播', !!rstMsg && rstMsg.by === 0, JSON.stringify(rstMsg));
+    check('重开整场后回到 2 级并进入发牌/抢主', rstState && rstState.view.teamLevels.join(',') === '2,2'
+        && (rstState.view.phase === 'dealing' || rstState.view.phase === 'declare'), JSON.stringify(rstState && rstState.view && { teamLevels: rstState.view.teamLevels, phase: rstState.view.phase }));
+
     cs.forEach(c => c.close());
     c1b.close();
     await app.close();

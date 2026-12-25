@@ -66,6 +66,12 @@
   #toast { z-index:35; }   /* 高过 .gd-screen 和 #overlay */
   #hand-area.myturn #hand { box-shadow: 0 0 0 2px var(--accent), 0 -6px 18px -8px var(--accent); border-radius: 12px; }
   .cg-center.myturn { color: var(--accent); font-size: 20px; opacity: .9; }
+  .cg-center-lead {
+    display: inline-block; margin-top: 6px; padding: 3px 11px; border-radius: 999px;
+    font-family: var(--font-body); font-size: 12.5px; font-weight: 700; white-space: nowrap;
+    color: var(--accent); background: rgba(0,0,0,.42); border: 1px solid var(--accent-soft);
+    box-shadow: 0 2px 10px rgba(0,0,0,.28);
+  }
 
   /* 主牌标识与叫主调色板 */
   .card.tr { outline: 2px solid var(--card-red); outline-offset: -2px; }
@@ -183,6 +189,7 @@
       <button id="btnConfirm" class="ghost">看好了，开始出牌</button>
       <button id="btnHint" class="ghost">提示</button>
       <button id="btnSort" class="ghost">理牌</button>
+      <button id="btnReset" class="ghost">重开整场</button>
       <button id="btnHelp" class="ghost">规则</button>
       <button id="btnLeave" class="ghost">离开</button>
     </div>
@@ -212,9 +219,9 @@
   <div id="waiting" class="gd-screen" style="display:none">
     <div class="gd-panel">
       <h2>房间 <span class="gd-code" id="waitCode"></span><small id="waitHidden" class="gd-hidden" style="display:none">不公开</small></h2>
-      <p class="gd-sub">把房号发给朋友。所有人都准备好后，任一人点「开始」——空位交给电脑。</p>
+      <p class="gd-sub" id="waitSub">把房号发给朋友。所有人都准备好后，任一人点「开始」——空位交给电脑。</p>
       <div class="gd-seats" id="waitSeats"></div>
-      <div class="gd-row">
+      <div class="gd-row" id="waitActions">
         <button id="btnReady">准备</button>
         <button id="btnStart">开始牌局</button>
       </div>
@@ -269,6 +276,7 @@
   var view = null;
   var selected = new Set();
   var screen = 'lobby';
+  var pickCode = '';           // 中途加入已开局房间时的选座目标房号(尚未入座)
   var recordAsked = false;     // 本局的完整记录已向服务端要过
   var resultShown = false;
   var sortMode = 'trump';
@@ -279,7 +287,7 @@
   var confirmed = [];          // 抢主窗口里已点「看好了」的座位
   /* 阶段切换时清掉选牌, 免得发牌/抢主时点的牌被带进出牌阶段 */
   function adoptView(v) {
-    if (v.phase !== lastViewPhase) { selected.clear(); lastViewPhase = v.phase; }
+    if (v.phase !== lastViewPhase || (view && (v.dealIdx || 0) < (view.dealIdx || 0))) { selected.clear(); lastViewPhase = v.phase; }
     view = v; pruneSelection();
     /* 本局打完: 取回完整记录存到本机, 供回看和下载 */
     if (v.phase === 'over') { if (!recordAsked) recordAsked = send({ type: 'record' }); }
@@ -332,7 +340,7 @@
     $('connText').textContent = text;
     $('lobbyConn').textContent = text;
     $('lobbyConn').classList.toggle('live', !!on);
-    $('waitConn').textContent = on ? ('房号 ' + roomCode() + ' · 已连接') : text;
+    $('waitConn').textContent = on ? ('房号 ' + (pickCode || roomCode()) + ' · 已连接') : text;
     $('waitConn').classList.toggle('live', !!on);
     if (screen === 'table' && view) updateControls();
   }
@@ -393,10 +401,17 @@
     switch (m.type) {
       case 'hello': case 'pong': break;
       case 'created':
+        pickCode = '';
         mySeat = m.seat; seats = m.seats || seats;
         showWaiting();
         break;
+      case 'pickSeat':
+        pickCode = m.code; mySeat = -1; seats = m.seats || [null, null, null, null];
+        $('waitHidden').style.display = m.hidden ? '' : 'none';
+        showWaiting();
+        break;
       case 'joined':
+        pickCode = '';
         mySeat = m.seat; seats = m.seats || seats;
         if (m.reconnected) CardTableUI.toast('已重新连接牌桌', 'info');
         if (m.view && m.view.phase && m.view.phase !== 'none') {
@@ -429,21 +444,32 @@
         break;
       case 'error':
         CardTableUI.toast(m.error || '操作失败', 'warn', screen === 'lobby' ? 4000 : 0);
+        if (pickCode && m.code === 'SEAT_TAKEN') { seats = m.seats || seats; renderWaiting(); }
+        else if (pickCode && (m.code === 'ROOM_FULL' || m.code === 'NO_ROOM')) { pickCode = ''; showLobby(); rooms.refresh(); }
         if (screen === 'lobby') rooms.refresh();     // 多半是房间刚满或刚散, 列表要跟上
         if (screen === 'table' && view) updateControls();
         break;
       case 'replaced':
         CardTableUI.showOverlay('已在其他页面打开', '这个座位正在另一个标签页或设备上使用。', function () { net.connect(); }, '在此页继续');
         break;
+      case 'reset':
+        selected.clear(); resultShown = false; recordAsked = false;
+        lastDeclSig = ''; hadDeclaration = false; lastRedeal = 0; lastThrowSeq = -1;
+        confirmed = []; syncDeclareClock(null);
+        CardTableUI.hideOverlay();
+        CardTableUI.toast((m.by === mySeat ? '你' : nameOf(m.by)) + ' 重开了整场（从 2 级开始）', 'info', 2600);
+        break;
       case 'left':
         resetTable();
         showLobby();
+        rooms.refresh();
         break;
     }
   }
 
   /* 离开 / 会话失效: 清掉所有牌桌状态 */
   function resetTable() {
+    pickCode = '';
     view = null; selected.clear(); resultShown = false; pending = false; recordAsked = false;
     CardTableUI.hideOverlay();
     lastViewPhase = ''; lastRedeal = 0; lastThrowSeq = -1; confirmed = []; syncDeclareClock(null);
@@ -469,7 +495,13 @@
     $('waiting').style.display = 'flex';
     $('hand-area').style.display = 'none';
     document.querySelector('.cg-table').style.display = 'none';
-    $('waitCode').textContent = roomCode();
+    $('waitCode').textContent = pickCode || roomCode();
+    $('waitSub').textContent = pickCode
+      ? '牌局已开始，请选择一个空位入座（接替电脑，对坐一队）。'
+      : '把房号发给朋友。所有人都准备好后，任一人点「开始」——空位交给电脑。';
+    $('waitActions').style.display = pickCode ? 'none' : '';
+    $('btnCopy').style.display = pickCode ? 'none' : '';
+    $('btnLeaveWait').textContent = pickCode ? '返回大厅' : '离开';
     renderWaiting();
     setConn(live, $('connText').textContent);
   }
@@ -493,17 +525,21 @@
     var mid = document.createElement('div'); mid.className = 'gd-seat-mid';
     mid.innerHTML = '点空位<br>即可入座<br><small style="opacity:.75">对坐一队</small>';
     box.appendChild(mid);
+    var picking = !!pickCode;
     [3, 2, 0, 1].forEach(function (logical) {
       var occ = seats[logical];
-      var isMe = logical === mySeat;
-      var isMate = !isMe && (logical % 2 === mySeat % 2);
+      var isMe = !picking && logical === mySeat;
+      var isMate = !picking && !isMe && (logical % 2 === mySeat % 2);
       var teamTag = (logical % 2 === 0) ? '东西队' : '南北队';
       var emptyOrGone = !occ;
       var el = document.createElement(emptyOrGone ? 'button' : 'div');
       if (emptyOrGone) {
         el.type = 'button';
         el.className = 'gd-seat gd-seat-btn pos-' + logical + (logical % 2 === 1 ? ' team-ns' : '');
-        el.onclick = function () { net.send({ type: 'sit', seat: logical }); };
+        el.onclick = function () {
+          if (picking) act({ type: 'join', game: 'shengji', code: pickCode, name: net.rememberName(), seat: logical });
+          else net.send({ type: 'sit', seat: logical });
+        };
       } else {
         el.className = 'gd-seat pos-' + logical + (logical % 2 === 1 ? ' team-ns' : '') + (isMe ? ' me' : '');
       }
@@ -511,18 +547,21 @@
       who.textContent = COMPASS[logical] + ' · ' + teamTag + (isMe ? '（我）' : (isMate ? '（队友）' : ''));
       el.appendChild(who);
       var nm = document.createElement('span'); nm.className = 'nm';
-      nm.textContent = occ ? occ.name : '空位';
+      nm.textContent = occ ? occ.name : (picking ? '空位（电脑）' : '空位');
       el.appendChild(nm);
       var st = document.createElement('span');
       if (!occ) { st.className = 'rdy'; st.textContent = '坐这里'; }
       else if (!occ.connected) { st.className = 'off'; st.textContent = '离线'; }
+      else if (picking) { st.style.fontSize = '11px'; st.style.color = 'var(--sub)'; st.textContent = '已入座'; }
       else if (occ.ready) { st.className = 'rdy'; st.textContent = '✓ 已准备'; }
       else { st.style.fontSize = '11px'; st.style.color = 'var(--sub)'; st.textContent = '未准备'; }
       el.appendChild(st);
       box.appendChild(el);
     });
-    var me = seats[mySeat];
-    $('btnReady').textContent = me && me.ready ? '取消准备' : '准备';
+    if (!picking) {
+      var me = seats[mySeat];
+      $('btnReady').textContent = me && me.ready ? '取消准备' : '准备';
+    }
   }
 
   /* ---------- 牌桌渲染 ---------- */
@@ -771,6 +810,14 @@
     else if (view.phase === 'over') center.textContent = '本局结束';
     else if (view.trickDone) center.textContent = nameOf(view.trickDone.winner) + ' 赢墩' + (view.trickDone.points ? '，得 ' + view.trickDone.points + ' 分' : '');
     else center.textContent = waitText(view.currentPlayer);
+    if (view.phase === 'play' && !view.trickDone && view.trick && view.trick.length && view.trickLeader >= 0) {
+      var br = document.createElement('br');
+      var lead = document.createElement('span');
+      lead.className = 'cg-center-lead';
+      lead.textContent = '当前最大：' + (view.trickLeader === mySeat ? '你' : nameOf(view.trickLeader));
+      center.appendChild(br);
+      center.appendChild(lead);
+    }
     $('hand-area').classList.toggle('myturn', myTurn || myBury);
 
     /* 亮主/反主播报: 单机版有 log + 语音, 联机版用 toast 交代谁抢了主 */
@@ -819,6 +866,7 @@
     $('btnSkip').disabled = off;
     $('btnHint').disabled = off || !(myTurn || myBury);
     $('btnSort').disabled = view.phase === 'over';
+    $('btnReset').disabled = off;
   }
 
   function toggleCard(id) {
@@ -880,11 +928,19 @@
       + '级别：我方 ' + levelText(r.teamLevels[mySeat % 2]) + ' · 对方 ' + levelText(r.teamLevels[(mySeat + 1) % 2]);
     if (!r.gameOver) body += '<br>下局庄家：' + esc(r.declarerSeat === mySeat ? '你' : nameOf(r.declarerSeat));
     body += '</div>' + GameLog.dealActions('../');
+    if (r.gameOver) body += '<div class="cg-ov-btns"><button type="button" class="ghost" id="btnOvLeave">返回大厅</button></div>';
     CardTableUI.showOverlay(title, body, function () {
-      if (r.gameOver) { leaveRoom(); return; }
+      if (r.gameOver) {
+        if (!act({ type: 'reset' })) resultShown = false;
+        return;
+      }
       // 断线时点了没发出去: 下次推送再弹一次, 不能让玩家卡在没有按钮的结算画面
       if (!act({ type: 'next' })) resultShown = false;
-    }, r.gameOver ? '返回大厅' : '下一局');
+    }, r.gameOver ? '重开整场' : '下一局');
+    if (r.gameOver) {
+      var lv = $('btnOvLeave');
+      if (lv) lv.onclick = function () { CardTableUI.hideOverlay(); leaveRoom(); };
+    }
   }
 
   /* ---------- 事件绑定 ---------- */
@@ -915,14 +971,20 @@
   function leaveRoom() { net.leave(); }
   /* 牌局中离开会丢掉座位, 先确认, 免得误触 */
   $('btnLeave').onclick = function () {
-    CardTableUI.showOverlay('离开牌局？', '你的座位会交给电脑接手，离开后不能再回到这个座位。你会回到大厅，可以换房间或返回主页。', leaveRoom, '离开', '继续打');
+    CardTableUI.showOverlay('离开牌局？', '你的座位会交给电脑接手。回到大厅后，若再进入本房间，可重新选择空位（电脑位置）入座。', leaveRoom, '离开', '继续打');
   };
-  $('btnLeaveWait').onclick = leaveRoom;
+  $('btnLeaveWait').onclick = function () {
+    if (pickCode) { pickCode = ''; showLobby(); rooms.refresh(); return; }
+    leaveRoom();
+  };
   $('btnPlay').onclick = doPlay;
   $('btnSkip').onclick = function () { act({ type: 'skipDeal' }); };
   $('btnConfirm').onclick = function () { act({ type: 'confirmDeclare' }); };
   $('btnHint').onclick = doHint;
   $('btnSort').onclick = doSort;
+  $('btnReset').onclick = function () {
+    CardTableUI.showOverlay('重开整场？', '将清空双方等级与庄家进度，全桌从 2 级重新开始。', function () { act({ type: 'reset' }); }, '确认重开', '取消');
+  };
   $('btnHelp').onclick = function () { window.open('../help.html#shengji', '_blank', 'noopener'); };
 
   function syncThemeIcon() {

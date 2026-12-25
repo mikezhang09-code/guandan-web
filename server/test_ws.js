@@ -185,6 +185,59 @@ function httpGet(port, pathname) {
     check('不公开的房间凭房号可加入', guest.last('joined').code === secret.code && guest.last('joined').hidden === true);
     host.close(); guest.close();
 
+    // 用例: 开局后中途加入(有多个空位)先返回 pickSeat, 选座后再入座并拿到对应手牌
+    const mh = new Client(url), mg = new Client(url), mp = new Client(url);
+    await Promise.all([mh.ready(), mg.ready(), mp.ready()]);
+    mh.send({ type: 'create', game: 'guandan', name: '房主' }); await sleep(80);
+    const midCode = mh.last('created').code;
+    mh.send({ type: 'start' }); await sleep(120);
+    mg.send({ type: 'join', game: 'guandan', code: midCode, name: '后进' }); await sleep(100);
+    const pick = mg.last('pickSeat');
+    check('开局后有多个空位先返回 pickSeat 且未入座', !!pick && pick.code === midCode && !mg.last('joined'));
+    mg.send({ type: 'join', game: 'guandan', code: midCode, name: '后进', seat: 2 }); await sleep(100);
+    const joined2 = mg.last('joined');
+    check('指定座位 2 入座成功并拿到视图', !!joined2 && joined2.seat === 2 && joined2.view && joined2.view.seat === 2);
+    mp.send({ type: 'join', game: 'guandan', code: midCode, name: '再进', seat: 2 }); await sleep(100);
+    const takenErr = mp.msgs.slice().reverse().find(m => m.type === 'error' && m.code === 'SEAT_TAKEN');
+    check('已被占用的座位返回 SEAT_TAKEN 与最新座位', !!takenErr && Array.isArray(takenErr.seats) && !!takenErr.seats[2]);
+    // 同时检查升级开局后同样返回 pickSeat 并能选座入座
+    const sh = new Client(url), sg = new Client(url);
+    await Promise.all([sh.ready(), sg.ready()]);
+    sh.send({ type: 'create', game: 'shengji', name: '升主' }); await sleep(80);
+    const sjCode = sh.last('created').code;
+    sh.send({ type: 'start' }); await sleep(120);
+    sg.send({ type: 'join', game: 'shengji', code: sjCode, name: '升客' }); await sleep(100);
+    const sjPick = sg.last('pickSeat');
+    check('升级开局后有多个空位先返回 pickSeat', !!sjPick && sjPick.code === sjCode && !sg.last('joined'));
+    sg.send({ type: 'join', game: 'shengji', code: sjCode, name: '升客', seat: 3 }); await sleep(100);
+    const sjJoin = sg.last('joined');
+    check('升级指定座位 3 入座成功', !!sjJoin && sjJoin.seat === 3 && sjJoin.view && sjJoin.view.seat === 3);
+
+    // 升级中途退出后再加入: 应弹出 pickSeat, 并允许改选其他电脑空位(如 1 号位)
+    const sjRoom = app.mgr.get(sjCode);
+    sg.send({ type: 'leave' }); await sleep(80);
+    check('升级中途退出后原座位交由电脑(空位)', sg.has('left') && sjRoom.seats[3] === null);
+    sg.msgs.length = 0;
+    sg.send({ type: 'join', game: 'shengji', code: sjCode, name: '升客' }); await sleep(80);
+    const sjRePick = sg.last('pickSeat');
+    check('升级中途退出重进仍返回 pickSeat', !!sjRePick && sjRePick.code === sjCode && !sg.last('joined') && sjRePick.seats[1] === null && sjRePick.seats[3] === null);
+    sg.send({ type: 'join', game: 'shengji', code: sjCode, name: '升客', seat: 1 }); await sleep(80);
+    const sjReJoin = sg.last('joined');
+    check('升级退出重进可改选 1 号电脑位', !!sjReJoin && sjReJoin.seat === 1 && sjReJoin.view && sjReJoin.view.seat === 1);
+
+    // 掼蛋中途退出后再加入, 且即使仅剩 1 个空位也返回 pickSeat
+    const mp2 = new Client(url); await mp2.ready();
+    mp.send({ type: 'join', game: 'guandan', code: midCode, name: '三号', seat: 1 }); await sleep(80);
+    mp2.send({ type: 'join', game: 'guandan', code: midCode, name: '四号', seat: 3 }); await sleep(80);
+    mp.send({ type: 'leave' }); await sleep(80);
+    mp.msgs.length = 0;
+    mp.send({ type: 'join', game: 'guandan', code: midCode, name: '三号' }); await sleep(80);
+    const gdOneFree = mp.last('pickSeat');
+    check('掼蛋仅剩 1 个空位重进仍返回 pickSeat', !!gdOneFree && gdOneFree.code === midCode && !mp.last('joined') && gdOneFree.seats.filter(s => !s).length === 1);
+    mp.send({ type: 'join', game: 'guandan', code: midCode, name: '三号', seat: 1 }); await sleep(80);
+    check('掼蛋单空位选座后成功入座', !!mp.last('joined') && mp.last('joined').seat === 1);
+    [mh, mg, mp, mp2, sh, sg].forEach(c => c.close());
+
     // 清理
     [c1, c2, c3b].forEach(c => c.close());
     await sleep(50);

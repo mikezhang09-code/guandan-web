@@ -154,8 +154,20 @@ function createServer(opt = {}) {
                 reply(conn, { type: 'error', code: 'WRONG_GAME', game: room.game, room: room.code, error: `这是${room.game === 'shengji' ? '升级' : '掼蛋'}房间，请从对应的联机页加入` });
                 return;
             }
-            const j = room.join(msg.name || '玩家', typeof msg.token === 'string' ? msg.token : undefined);
-            if (!j.ok) { reply(conn, { type: 'error', code: j.code, error: j.error }); return; }
+            const hasToken = typeof msg.token === 'string' && msg.token.length > 0;
+            const hasSeat = msg.seat !== undefined && msg.seat !== null && msg.seat !== '';
+            // 牌局已开始且有空位(电脑位置)时, 先让新来者或中途退出后重进的玩家挑位置再入座
+            if (!hasToken && !hasSeat && room.started && room.freeSeats() >= 1) {
+                reply(conn, { type: 'pickSeat', code: room.code, game: room.game, hidden: room.hidden, seats: room.occupancy() });
+                return;
+            }
+            const j = room.join(msg.name || '玩家', hasToken ? msg.token : undefined, hasSeat ? Number(msg.seat) : undefined);
+            if (!j.ok) {
+                const err = { type: 'error', code: j.code, error: j.error };
+                if (j.code === 'SEAT_TAKEN') err.seats = room.occupancy();
+                reply(conn, err);
+                return;
+            }
             detach(conn, j.token);
             bind(conn, room, j.seat, j.token);
             reply(conn, {
@@ -197,6 +209,7 @@ function createServer(opt = {}) {
                 case 'record': r = room.record(info.token); break;
                 case 'records': r = room.recordList(info.token); break;
                 case 'next': r = room.nextDeal(info.token); break;
+                case 'reset': r = room.resetMatch(info.token); break;
                 case 'leave': r = room.leave(info.token); break;
                 default: reply(conn, { type: 'error', error: '未知指令: ' + type }); return;
             }

@@ -30,7 +30,7 @@
         b.type = 'button'; b.className = 'gd-room';
         var info = document.createElement('span'); info.className = 'gd-room-info';
         info.appendChild(line('gd-room-names', r.players.join('、')));   // 昵称来自别的玩家, 只当纯文本
-        info.appendChild(line('gd-room-state', r.code + ' · ' + (r.started ? '牌局中，加入后接替电脑' : '等待开局')));
+        info.appendChild(line('gd-room-state', r.code + ' · ' + (r.started ? '牌局中，可选空位入座' : '等待开局')));
         b.appendChild(info);
         b.appendChild(line('gd-room-free', '空 ' + r.free + ' 位'));
         b.onclick = function () { opt.join(r.code); };

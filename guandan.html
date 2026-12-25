@@ -267,14 +267,8 @@ function levelOwnerG(){ return prevOrder && prevOrder.length ? team(prevOrder[0]
 function levelOwnerText(){ const o=levelOwnerG(); return o===null ? '首局' : (o===0?'我方':'对方')+'的级'; }
 function clearActiveG(){ try{ localStorage.removeItem(ACTIVE_KEY); }catch(e){} }
 function clearMatch(){ try{ localStorage.removeItem(MATCH_KEY); clearActiveG(); }catch(e){} }
-function levelLadderHtml(){
-  const names=[]; for(let v=2;v<=14;v++) names.push(valueName(v));
-  return '<div class="cg-ladder">'+names.map(function(n,v){
-    const lvl=v+2; let cls='';
-    if(teamLevels[0]===lvl) cls=' class="on-you"';
-    else if(teamLevels[1]===lvl) cls=' class="on-opp"';
-    return '<span'+cls+'>'+n+'</span>';
-  }).join('')+'</div><div>高亮为当前级别（我方优先）</div>';
+function currentLevelsHtml(){
+  return '当前级别：我方 <b>'+valueName(teamLevels[0])+'</b> · 对方 <b>'+valueName(teamLevels[1])+'</b>';
 }
 const team=i=>i%2;
 function cardName(c){ return c.joker?rankText(c):rankText(c)+SUIT_SYM[c.suit]; }
@@ -512,7 +506,7 @@ function endDeal(){
       title=me?'🏆 我方过A，获胜！':'😵 对方过A，我方失败';
       msgs.push(`${sideName(winTeam)}在 A 上${gain===3?'双下':'1、3名'}，过 A 获胜！`);
       Sound.play(me?'victory':'defeat');
-      msgs.push(levelLadderHtml()); clearMatch(); recordMatchG(me);
+      msgs.push(currentLevelsHtml()); clearMatch(); recordMatchG(me);
       showOverlay(title,msgs.join('<br>')+dealActionsHtml(),()=>newGame(true),'再来一局');
       return;
     }
@@ -533,7 +527,7 @@ function endDeal(){
   currentLevel=teamLevels[winTeam];                      // 下一局级牌跟随本局头游方
   title=(me?'本局我方头游':'本局对方头游')+' — 下局打 '+valueName(currentLevel);
   Sound.play(me?'win':'lose');
-  msgs.push(levelLadderHtml());
+  msgs.push(currentLevelsHtml());
   showOverlay(title,msgs.join('<br>')+dealActionsHtml(),()=>{ prevOrder=order; saveMatch(); startDeal(); },'下一局');
 }
 

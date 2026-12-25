@@ -403,6 +403,49 @@ function paced(game, seed) {
         check(' 选座: 无效座位号被拒绝', !room.sit(a.token, 9).ok);
         room.ready(b.token); room.start(a.token);
         check(' 选座: 开局后不能换座', !room.sit(a.token, 0).ok && room.seatOf(a.token) === 3);
+        room.dispose();
+    }
+    {
+        // 重开整场: 掼蛋与升级都能随时重置回 2 级并通知全桌
+        const sentG = [];
+        const roomG = new Room('RSTG', { ai, game: 'guandan', send: (seat, msg) => sentG.push({ seat, msg }) });
+        const ag = roomG.join('甲');
+        check(' 掼蛋重开: 未开局被拒', !roomG.resetMatch(ag.token).ok);
+        roomG.start(ag.token);
+        roomG.engine.teamLevels = [7, 9];
+        roomG.engine.currentLevel = 7;
+        roomG.engine.matchOver = true;
+        check(' 掼蛋重开: 非房内 token 被拒', !roomG.resetMatch('bad').ok);
+        check(' 掼蛋重开: 重置成功', roomG.resetMatch(ag.token).ok);
+        check(' 掼蛋重开: 级别回到 2 且可继续', roomG.engine.teamLevels.join(',') === '2,2' && roomG.engine.currentLevel === 2 && !roomG.engine.matchOver);
+        check(' 掼蛋重开: 广播 reset 事件', sentG.some(x => x.seat === 0 && x.msg.type === 'reset' && x.msg.by === 0));
+        roomG.dispose();
+
+        const sentS = [];
+        const roomS = new Room('RSTS', { ai, game: 'shengji', send: (seat, msg) => sentS.push({ seat, msg }) });
+        roomS.engine.instantDeal = true;
+        const as = roomS.join('乙');
+        roomS.start(as.token);
+        roomS.engine._run('teamLevels=[6,8]; level=6; firstDeal=false; gameOver=true;');
+        roomS.engine.matchOver = true;
+        check(' 升级重开: 重置成功', roomS.resetMatch(as.token).ok);
+        check(' 升级重开: 级别回到 2 且回到首局', roomS.engine.deal.teamLevels.join(',') === '2,2' && roomS.engine.deal.level === 2 && roomS.engine.matchOver === false);
+        check(' 升级重开: 广播 reset 事件', sentS.some(x => x.seat === 0 && x.msg.type === 'reset' && x.msg.by === 0));
+        roomS.dispose();
+    }
+    {
+        // 开局后新加入玩家可指定空位入座(升级与掼蛋通用)
+        for (const game of ['guandan', 'shengji']) {
+            const room = new Room('PK' + game.slice(0, 2).toUpperCase(), { ai, game });
+            if (game === 'shengji') room.engine.instantDeal = true;
+            const a = room.join('房主');
+            room.start(a.token);
+            check(` ${game} 开局后加入指定已占座位被拒`, room.join('客', undefined, 0).code === 'SEAT_TAKEN');
+            const b = room.join('客', undefined, 2);
+            check(` ${game} 开局后加入指定空位 2 成功`, b.ok && b.seat === 2 && room.seatOf(b.token) === 2, JSON.stringify(b));
+            check(` ${game} 开局后加入无效座位被拒`, !room.join('丙', undefined, 9).ok);
+            room.dispose();
+        }
     }
     console.log(`\n房间层测试: ${pass} 通过 / ${fail} 失败`);
     process.exit(fail ? 1 : 0);

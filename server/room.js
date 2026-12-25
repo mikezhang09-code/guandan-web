@@ -69,7 +69,7 @@ class Room {
     }
 
     /* ---------- 座位与身份 ---------- */
-    join(name, reconnectToken) {
+    join(name, reconnectToken, preferredSeat) {
         // 断线重连: token 命中原座位, 恢复连接, 不占新位
         if (reconnectToken) {
             if (!this.tokens.has(reconnectToken)) return { ok: false, code: 'SESSION_EXPIRED', error: '原座位已失效，请重新加入' };
@@ -81,10 +81,23 @@ class Room {
             this.schedule();      // 取消可能已排好的代打, 或恢复全员离线时暂停的牌局
             return { ok: true, seat, token: reconnectToken, reconnected: true };
         }
-        let seat = this.seats.findIndex(s => s === null);
-        if (seat < 0 && !this.started) {
-            seat = this.seats.findIndex(s => this._stale(s));
-            if (seat >= 0) this.tokens.delete(this.seats[seat].token);
+        let seat = -1;
+        if (preferredSeat !== undefined && preferredSeat !== null) {
+            if (!Number.isInteger(preferredSeat) || preferredSeat < 0 || preferredSeat > 3) {
+                return { ok: false, error: '无效的座位号' };
+            }
+            const occ = this.seats[preferredSeat];
+            if (occ && !this._stale(occ)) {
+                return { ok: false, code: 'SEAT_TAKEN', error: '这个座位已经有人了，请选其他空位' };
+            }
+            if (occ) this.tokens.delete(occ.token);
+            seat = preferredSeat;
+        } else {
+            seat = this.seats.findIndex(s => s === null);
+            if (seat < 0 && !this.started) {
+                seat = this.seats.findIndex(s => this._stale(s));
+                if (seat >= 0) this.tokens.delete(this.seats[seat].token);
+            }
         }
         if (seat < 0) return { ok: false, code: 'ROOM_FULL', error: '房间已满' };
         const token = newToken();
@@ -326,6 +339,26 @@ class Room {
         if (this.engine.matchOver) return { ok: false, error: '本场已结束' };
         this.engine.nextDeal();
         this.onEvent({ type: 'nextDeal', room: this.code });
+        this.autoDrive();
+        return { ok: true };
+    }
+
+    resetMatch(token) {
+        const seat = this.seatOf(token);
+        if (seat < 0) return { ok: false, error: '不在房间中' };
+        if (!this.started) return { ok: false, error: '牌局尚未开始' };
+        if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+        this.confirmed.clear();
+        this._recorded = false;
+        this._matchOverSent = false;
+        this._declSig = '';
+        this.engine.resetMatch();
+        this.engine.isHuman = s => this.isHumanOnline(s);
+        this.engine.startDeal();
+        for (let s = 0; s < 4; s++) {
+            if (this.seats[s] && this.seats[s].connected) this.send(s, { type: 'reset', by: seat });
+        }
+        this.onEvent({ type: 'resetMatch', room: this.code, seat });
         this.autoDrive();
         return { ok: true };
     }
