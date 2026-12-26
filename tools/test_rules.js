@@ -450,7 +450,7 @@ const SHENGJI_TESTS = `
     declaration={seat:1,suit:'C',strength:2};
     check('升级: 不能反更弱的主', !canDeclare(0,'D',1));
     check('升级: 别人可以用更强的反主', canDeclare(0,'D',4));
-    check('升级: 自己加固不能换花色', !canDeclare(1,'S',4));
+    check('升级: 自己可以用更高强度换花色反自己', canDeclare(1,'S',4));
     check('升级: 自己同花色加固可以', canDeclare(1,'C',3));
     declaration=null;
     setDeclaration(0,'C',1);

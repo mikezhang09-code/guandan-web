@@ -913,11 +913,10 @@ function declareOptions(seat){
   else if(sj>=2) opts.push({suit:'NT', strength:3});
   return opts;
 }
-// 能否亮/反主: 必须强度更高; 且"自己不能反自己"——同一人只能在同花色上加固
+// 能否亮/反主: 只要强度更高即可(允许自己用更高强度反自己或同花色加固)
 function canDeclare(seat, suit, strength){
   if(!declaration) return true;
   if(strength<=declaration.strength) return false;
-  if(declaration.seat===seat && suit!==declaration.suit) return false;  // 加固只能同花色
   return true;
 }
 function setDeclaration(seat, suit, strength){
@@ -979,10 +978,9 @@ function renderSuitPalette(){
     const red = s!=='NT' && RED.has(s);
     const topLabel = s==='NT' ? '无主' : rankText({rank:level});
     const sym = s==='NT' ? '王' : SUIT_SYM[s];
-    let subLabel='—';
-    if(avail){
-      if(active) subLabel='已亮';
-      else if(s==='NT') subLabel = o.strength>=4 ? '大王' : '小王';
+    let subLabel = active ? (avail ? '加固' : '已亮') : '—';
+    if(avail && !active){
+      if(s==='NT') subLabel = o.strength>=4 ? '大王' : '小王';
       else subLabel = declaration ? '反主' : (o.strength>=2 ? '对' : '亮');
     }
     tiles += `<button class="suitTile${avail?' avail':''}${avail&&red?' red':''}${active?' active':''}" `+

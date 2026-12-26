@@ -63,10 +63,19 @@ function testDeclare() {
     check('合法亮主成功', r.ok === true, JSON.stringify(r));
     check('声明已写入', !!e.deal.declaration && e.deal.declaration.seat === seat);
     check('主花色已设置', e.deal.trumpSuit === opt.suit);
-    // 同一人不能反自己(换花色)
+    // 同一人可以用更高强度的不同花色反自己(不能用同强度或更低强度)
     const other = opt.suit === 'S' ? 'H' : 'S';
-    const again = e.declare(seat, other, 4);
-    check('自己不能反自己的主', again.ok === false);
+    const weak = e.declare(seat, other, opt.strength);
+    check('不能用同强度反自己', weak.ok === false);
+    const counterSuit = opt.strength < 2 ? other : 'NT';
+    const counterStr = opt.strength < 2 ? 2 : 4;
+    if (counterSuit === 'NT') {
+        e._run(`players[${seat}].hand.push({id:99001,suit:'J',rank:null,joker:'B'},{id:99002,suit:'J',rank:null,joker:'B'});`);
+    } else {
+        e._run(`players[${seat}].hand.push({id:99001,suit:'${other}',rank:level,joker:null},{id:99002,suit:'${other}',rank:level,joker:null});`);
+    }
+    const higher = e.declare(seat, counterSuit, counterStr);
+    check('自己可以用更高强度换花色反自己', higher.ok === true && e.deal.trumpSuit === counterSuit && e.deal.declaration.seat === seat, JSON.stringify(higher));
     const over = e.confirmDeclare();
     check('收官成功', over.ok === true);
     check('收官后不是 declare', e.deal.phase !== 'declare');
