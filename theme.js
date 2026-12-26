@@ -38,3 +38,22 @@
   root.addEventListener('resize', apply);
   root.Orient = { pref: pref, resolved: resolved, cycle: cycle };
 })(typeof window !== 'undefined' ? window : this);
+
+/* PWA 离线支持: 自动注册根目录 sw.js，让单机版添加到主屏幕后可断网游玩。
+   依据当前 theme.js 的 URL 计算相对根路径，兼容 GitHub Pages 子路径与 online/ 子目录。 */
+(function (root) {
+  if (!('serviceWorker' in navigator)) return;
+  var proto = location.protocol, host = location.hostname;
+  if (proto !== 'https:' && host !== 'localhost' && host !== '127.0.0.1') return;
+  var swUrl = './sw.js', scope = './';
+  try {
+    var cur = document.currentScript;
+    if (cur && cur.src) {
+      swUrl = new URL('sw.js', cur.src).toString();
+      scope = new URL('./', cur.src).toString();
+    }
+  } catch (e) {}
+  root.addEventListener('load', function () {
+    navigator.serviceWorker.register(swUrl, { scope: scope }).catch(function () {});
+  });
+})(typeof window !== 'undefined' ? window : this);
